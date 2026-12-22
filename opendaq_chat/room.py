@@ -5,13 +5,14 @@ import threading
 
 import opendaq as daq
 
-from .messages import clean_name, decode, parse_address
+from .messages import Hears, clean_name, decode, parse_address
 
 log = logging.getLogger("opendaq_chat")
 
-SCAN_INTERVAL = 3
+SCAN_INTERVAL = 1
 POLL_INTERVAL = 0.05
 SUBSCRIBE_TIMEOUT = 5
+HEARS_TIMEOUT = 1
 CLOSE_TIMEOUT = 5
 
 
@@ -24,6 +25,7 @@ class Peer:
         self.device = device
         self.serial = serial
         self.name = clean_name(device.name)
+        self.hears_me = threading.Event()
         self._reader = self._subscribe(outbox)
 
     @staticmethod
@@ -54,13 +56,19 @@ def client_instance(log_sink):
 
 
 class Room:
-    """Runs two threads: one adds and removes devices, which can block, the other receives messages."""
+    """Runs two threads: one adds and removes devices, which can block, the other receives messages.
 
-    def __init__(self, instance, room, serial, screen, discovery):
+    A connection only carries messages one way, so peers tell each other who they hear.
+    A peer has joined once both directions work.
+    """
+
+    def __init__(self, instance, room, serial, screen, send_hears, discovery):
         self._instance = instance
         self._room = room
         self._serial = serial
         self._screen = screen
+        self._send_hears = send_hears
+        self._hears_lock = threading.Lock()
         self._discovery = discovery
         self._peers = {}
         self._tasks = queue.Queue()
@@ -72,7 +80,11 @@ class Room:
             thread.start()
 
     def names(self):
-        return sorted(peer.name for peer in list(self._peers.values()))
+        return sorted(peer.name if peer.hears_me.is_set() else f"{peer.name} (can't hear you)"
+                      for peer in list(self._peers.values()))
+
+    def has_listeners(self):
+        return any(peer.hears_me.is_set() for peer in list(self._peers.values()))
 
     def connect(self, address):
         """Connects in the background. Raises ValueError if the address is malformed."""
@@ -115,7 +127,9 @@ class Room:
 
     def _connect(self, address):
         try:
-            self._add(f"daq.nd://{address}")
+            peer = self._add(f"daq.nd://{address}")
+            if not peer.hears_me.wait(HEARS_TIMEOUT):
+                self._screen.notice(f"connected to {peer.name}, who can't hear you until they connect to you")
         except NotAPeer as error:
             self._screen.notice(f"{address}: {error}")
         except Exception as error:
@@ -140,8 +154,14 @@ class Room:
         except Exception:
             self._remove(device)
             raise
-        self._screen.notice(f"{peer.name} joined")
         self._peers[serial] = peer
+        self._tell_hears()
+        return peer
+
+    def _tell_hears(self):
+        # Locked as a whole, so an older list can't follow a newer one.
+        with self._hears_lock:
+            self._send_hears(list(self._peers))
 
     def _remove(self, device):
         try:
@@ -163,15 +183,29 @@ class Room:
         connected = peer.connected()
         for data in peer.receive():
             try:
-                time, text = decode(data)
+                message = decode(data)
             except ValueError as error:
                 log.warning("message from %r skipped: %s", peer.name, error)
                 continue
-            self._screen.message(time, peer.name, text)
+            if isinstance(message, Hears):
+                self._update_hears_me(peer, self._serial in message.serials)
+            else:
+                self._screen.message(message.time, peer.name, message.text)
         if not connected:
             self._drop(peer)
+
+    def _update_hears_me(self, peer, hears_me):
+        if hears_me and not peer.hears_me.is_set():
+            peer.hears_me.set()
+            self._screen.notice(f"{peer.name} joined")
+            # The peer missed any list that was sent before it heard me.
+            self._tell_hears()
+        elif not hears_me and peer.hears_me.is_set():
+            peer.hears_me.clear()
+            self._screen.notice(f"{peer.name} left")
 
     def _drop(self, peer):
         if self._peers.pop(peer.serial, None):
             self._tasks.put(lambda: self._remove(peer.device))
-            self._screen.notice(f"{peer.name} left")
+            self._update_hears_me(peer, False)
+            self._tell_hears()

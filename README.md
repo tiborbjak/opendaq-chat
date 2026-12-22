@@ -36,8 +36,9 @@ Type a line to send it to everyone who is in the room at that moment.
 | `--port N` | serve on this port; by default the first free one from 7420 up |
 | `--no-discovery` | don't look for peers and don't be found |
 
-A connection carries messages one way, from the peer you connect to.
-With `--no-discovery`, both sides have to `/connect` to each other.
+A peer joins once you hear each other.
+A connection only carries messages one way, from the peer you connect to, so without discovery both sides have to `/connect` to each other.
+Until they do, the one who connected sees the other's messages, and `/who` marks the other with "can't hear you".
 
 The first line the app prints names its log file.
 Set `OPENDAQ_CHAT_ROOM` to any text to only meet peers that set the same one.

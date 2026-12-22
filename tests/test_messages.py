@@ -2,17 +2,20 @@ import json
 import unittest
 from datetime import datetime
 
-from opendaq_chat.messages import clean, clean_name, decode, encode, parse_address
+from opendaq_chat.messages import Hears, clean, clean_name, decode, encode, encode_hears, parse_address
 
 
 class MessagesTest(unittest.TestCase):
     def test_round_trip(self):
         self.assertEqual(decode(encode("žluťoučký 👩‍👩‍👧", 0)), (datetime.fromtimestamp(0), "žluťoučký 👩‍👩‍👧"))
 
+        self.assertEqual(decode(encode_hears(["a", "b"])), Hears(["a", "b"]))
+
     def test_malformed_messages_are_rejected(self):
         cases = [b"", b"\xff\xfe", b"[1]", b'"text"', b"{}", b"[" * 60000, b'{"time": 0, "text": 5}',
                  b'{"time": "now", "text": ""}', b'{"time": 1e400, "text": ""}', b'{"time": NaN, "text": ""}',
-                 b'{"time": 1%s, "text": ""}' % (b"0" * 400), encode("x" * 70000, 0)]
+                 b'{"time": 1%s, "text": ""}' % (b"0" * 400), encode("x" * 70000, 0),
+                 b'"hears"', b'{"hears": 5}', b'{"hears": "abc"}', b'{"hears": {"a": 1}}', b'{"hears": ["a", 1]}']
         for data in cases:
             with self.subTest(data=data[:40]), self.assertRaises(ValueError):
                 decode(data)

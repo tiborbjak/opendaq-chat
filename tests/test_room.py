@@ -39,7 +39,7 @@ class ScanTest(unittest.TestCase):
             device("opendaq-chat", "6", "new peer"),
             device("opendaq-chat", "7", "another new peer"),
         )
-        room = Room(instance, "opendaq-chat", "mine", None, discovery=True)
+        room = Room(instance, "opendaq-chat", "mine", None, None, discovery=True)
         room._peers["known"] = None
         with self.assertLogs("opendaq_chat"):
             room._scan()

@@ -1,9 +1,10 @@
 """The side of the app that peers connect to: a device with an `outbox` signal."""
+import threading
 import time
 
 import opendaq as daq
 
-from .messages import encode
+from .messages import encode, encode_hears
 
 
 class Server:
@@ -31,6 +32,7 @@ class Server:
         self._outbox = daq.SignalWithDescriptor(self._instance.context, self._descriptor, signals, "outbox", None)
         signals.add_item(self._outbox)
 
+        self._send_lock = threading.Lock()
         self.port, server = self._serve(ports)
         if discovery:
             server.enable_discovery()
@@ -49,7 +51,12 @@ class Server:
     def send(self, text):
         self.send_bytes(encode(text, time.time()))
 
+    def send_hears(self, serials):
+        self.send_bytes(encode_hears(serials))
+
     def send_bytes(self, data):
         packet = daq.DataPacket(self._descriptor, len(data), 0)
         memoryview(packet.raw_data)[:] = data
-        self._outbox.send_packet(packet)
+        # A signal can only send from one thread at a time.
+        with self._send_lock:
+            self._outbox.send_packet(packet)

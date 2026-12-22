@@ -54,6 +54,8 @@ def handle_line(line, name, screen, server, room):
     elif line:
         server.send(line)
         screen.own_message(datetime.now(), name, line)
+        if not room.has_listeners():
+            screen.notice("nobody has joined yet, so this may not have reached anyone")
     return True
 
 
@@ -90,7 +92,7 @@ def run():
         where = f"port {args.port}" if args.port else f"any port from {ports[0]} to {ports[-1]}"
         sys.exit(f"opendaq-chat: can't serve on {where}: {clean(str(error))}")
     with open_screen() as screen:
-        room = Room(client_instance(log_sink), room_id(), serial, screen, discovery)
+        room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
             screen.notice(HELP)

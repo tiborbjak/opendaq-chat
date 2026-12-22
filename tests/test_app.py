@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOM = f"test-{uuid.uuid4().hex}"
@@ -106,6 +107,24 @@ class AppTest(unittest.TestCase):
         peers["ana"].expect(r"\* here: ana \(you\), bob, cyn")
         self.quit(*peers.values())
 
+    def test_message_sent_right_after_joined_arrives(self):
+        for names in (("ana", "bob"), ("bob", "ana")):
+            with self.subTest(first=names[0]):
+                first = Peer(self, names[0], PORT)
+                first.expect(r"\* commands: .*")
+                time.sleep(1)
+                peers = [first, Peer(self, names[1], PORT + 1)]
+
+                def greet(peer, other):
+                    peer.expect(rf"\* {other} joined")
+                    peer.send(f"first words to {other}")
+
+                with ThreadPoolExecutor() as pool:
+                    list(pool.map(greet, peers, reversed(names)))
+                for peer, name, other in zip(peers, names, reversed(names)):
+                    peer.expect(rf"\[\d\d:\d\d\] {other}: first words to {name}")
+                self.quit(*peers)
+
     def test_peer_leaves_and_rejoins(self):
         ana, bob = Peer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
         ana.expect(r"\* bob joined")
@@ -130,7 +149,11 @@ class AppTest(unittest.TestCase):
             peer.expect(r"\* commands: .*")
 
         ana.send(f"/connect 127.0.0.1:{PORT + 1}")
-        ana.expect(r"\* bob joined")
+        ana.expect(r"\* connected to bob, who can't hear you until they connect to you")
+        ana.send("/who")
+        ana.expect(r"\* here: ana \(you\), bob \(can't hear you\)")
+        ana.send("hi bob")
+        ana.expect(r"\* nobody has joined yet, so this may not have reached anyone")
         bob.send("hi ana")
         ana.expect(r"\[\d\d:\d\d\] bob: hi ana")
         ana.send(f"/connect localhost:{PORT + 1}")
@@ -141,7 +164,16 @@ class AppTest(unittest.TestCase):
         ana.expect(rf"\* 127.0.0.1:{PORT + 2}: not a chat peer")
         ana.send(f"/connect 127.0.0.1:{PORT + 4}")
         ana.expect(rf"\* could not connect to 127.0.0.1:{PORT + 4}")
-        self.assertFalse([line for line in bob.lines if "joined" in line])
+        for peer in (ana, bob):
+            self.assertFalse([line for line in peer.lines if line.endswith(" joined")], peer.lines)
+
+        bob.send(f"/connect 127.0.0.1:{PORT}")
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+            peer.send(f"now {other} hears me")
+        ana.expect(r"\[\d\d:\d\d\] bob: now ana hears me")
+        bob.expect(r"\[\d\d:\d\d\] ana: now bob hears me")
+        self.assertFalse([line for line in bob.lines if "can't hear" in line], bob.lines)
         self.quit(ana, bob, stranger)
 
     def test_malformed_data_is_not_shown(self):
@@ -149,8 +181,8 @@ class AppTest(unittest.TestCase):
         rogue = Process(self, str(Path(__file__).with_name("rogue.py")), str(PORT + 1))
         rogue.expect("ready")
         ana.send(f"/connect 127.0.0.1:{PORT + 1}")
-        ana.expect(r"\* mal\ufffd\[31m lory joined")
-        for data in (b"\xff\x00junk", b"{}", b'{"time": 0, "text": "\\u001b[2Jdone"}'):
+        ana.expect(r"\* connected to mal\ufffd\[31m lory, who can't hear you until .*")
+        for data in (b"\xff\x00junk", b"{}", b'{"hears": [5]}', b'{"time": 0, "text": "\\u001b[2Jdone"}'):
             rogue.send(data.hex())
         ana.expect(r"\[\d\d:\d\d\] mal\ufffd\[31m lory: \ufffd\[2Jdone")
         self.assertEqual(sum("lory:" in line for line in ana.lines), 1, ana.lines)

@@ -3,6 +3,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime
+from typing import NamedTuple
 
 DEFAULT_PORT = 7420
 MAX_MESSAGE_BYTES = 64 * 1024
@@ -13,6 +14,17 @@ BIDI_CONTROLS = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u206
 UNSAFE_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 
 ADDRESS = re.compile(r"(?P<host>\[[0-9a-fA-F:.]+(%[\w.-]+)?\]|[\w.-]+)(:(?P<port>\d{1,5}))?")
+
+
+class Text(NamedTuple):
+    time: datetime
+    text: str
+
+
+class Hears(NamedTuple):
+    """The serial numbers of the peers that the sender receives messages from."""
+
+    serials: list
 
 
 def clean(text):
@@ -29,19 +41,28 @@ def encode(text, time):
     return json.dumps({"time": time, "text": text}, ensure_ascii=False).encode("utf-8", "replace")
 
 
+def encode_hears(serials):
+    return json.dumps({"hears": serials}).encode()
+
+
 def decode(data):
-    """Returns the local time and the printable text of a message. Raises ValueError if it is malformed."""
+    """Returns a Text, whose text is printable, or a Hears. Raises ValueError if the message is malformed."""
     if len(data) > MAX_MESSAGE_BYTES:
         raise ValueError("message too long")
     try:
         message = json.loads(data.decode())
+        if "hears" in message:
+            serials = message["hears"]
+            if not isinstance(serials, list) or not all(isinstance(serial, str) for serial in serials):
+                raise TypeError
+            return Hears(serials)
         text = message["text"]
         time = datetime.fromtimestamp(message["time"])
     except (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError) as error:
         raise ValueError(f"malformed message: {type(error).__name__}") from None
     if not isinstance(text, str):
         raise ValueError("text is not a string")
-    return time, clean(text)
+    return Text(time, clean(text))
 
 
 def parse_address(address):
