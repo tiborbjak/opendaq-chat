@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opendaq-chat"
+version = "0.1.0"
+description = "A peer-to-peer message room for the terminal, built on openDAQ"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["opendaq>=3.49.0rc0"]
+
+[project.scripts]
+opendaq-chat = "opendaq_chat.cli:main"
+
+[tool.setuptools]
+packages = ["opendaq_chat"]

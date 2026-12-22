@@ -1,0 +1,51 @@
+# opendaq-chat
+
+A message room for the terminal, built on [openDAQ](https://opendaq.com) for fun.
+There is no server: everyone on the local network who runs it is in the same room.
+Each peer is an openDAQ device, and its messages are the samples of a streamed signal.
+
+**Anyone on the network can join, read everything and pick any name.** Nothing is encrypted.
+
+## Install
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install <the openDAQ 3.50 wheel for your Python version>.whl
+.venv/bin/pip install -e .
+```
+
+It needs Python 3.10 or newer and the openDAQ 3.50 release candidate, which calls itself 3.49.0rc.
+The candidate isn't on PyPI, so install it from a local wheel file first.
+
+## Use
+
+```bash
+.venv/bin/opendaq-chat --name ana
+```
+
+Type a line to send it to everyone who is in the room at that moment.
+
+| Command | |
+|---|---|
+| `/who` | list who is here |
+| `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
+| `/quit` | leave (Ctrl+C and Ctrl+D also work) |
+
+| Option | |
+|---|---|
+| `--port N` | serve on this port; by default the first free one from 7420 up |
+| `--no-discovery` | don't look for peers and don't be found |
+
+A connection carries messages one way, from the peer you connect to.
+With `--no-discovery`, both sides have to `/connect` to each other.
+
+The first line the app prints names its log file.
+Set `OPENDAQ_CHAT_ROOM` to any text to only meet peers that set the same one.
+
+## Test
+
+```bash
+.venv/bin/python -m unittest discover tests
+```
+
+The tests use ports 7430 to 7434. Set `OPENDAQ_CHAT_TEST_PORT` to start from another one.
