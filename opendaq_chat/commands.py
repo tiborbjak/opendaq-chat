@@ -1,26 +1,22 @@
 """The commands that start with a slash. To add one, write a function here and put `@command` on it."""
 from typing import Any, Callable, NamedTuple
 
-from .core.history import MAX_SHOWN, History, describe_reaction
-from .core.messages import Reaction
-from .core.room import Room
-from .core.server import Server
+from .core import Chat
 from .emojis import is_emoji, replace_names
+from .events import Message, show_events
 from .plot import Plot
 from .ui import PlainScreen
 from .update import UpdateFailed, update
 
 LEAVE = "leave"
 RESTART = "restart"
+DEFAULT_COUNT = 20
 COMMANDS = {}
 
 
 class App(NamedTuple):
-    name: str
     screen: PlainScreen
-    server: Server
-    room: Room
-    history: History
+    chat: Chat
     commit: str | None
     plot: Plot
 
@@ -56,15 +52,17 @@ def hint():
 
 @command("/who", "list who is here")
 def who(app, argument):
-    app.screen.notice("here: " + ", ".join([f"{app.name} (you)", *app.room.names()]))
+    me, *others = app.chat.who()
+    names = sorted(other["name"] if other["hears_me"] else f"{other['name']} (can't hear you)" for other in others)
+    app.screen.notice("here: " + ", ".join([f"{me['name']} (you)", *names]))
 
 
-@command("/history [n]", f"show the last n messages, {MAX_SHOWN} by default")
+@command("/history [n]", f"show the last n messages, {DEFAULT_COUNT} by default")
 def show_history(app, argument):
     if argument and not is_count(argument):
         app.screen.notice(f"not a number of messages: {argument}")
-    elif entries := app.history.last(int(argument or MAX_SHOWN)):
-        app.screen.history(entries)
+    elif messages := app.chat.history(int(argument or DEFAULT_COUNT)):
+        app.screen.history([Message(**message) for message in messages])
     else:
         app.screen.notice("nothing has been said yet")
 
@@ -76,29 +74,20 @@ def react(app, argument):
     if not is_emoji(emoji) or not is_count(count):
         app.screen.notice("usage: /react <emoji> [n], such as /react :tada: or /react 🎉 2")
         return
-    entries = app.history.not_from(app.server.serial)
-    if len(entries) < int(count):
-        app.screen.notice("there aren't that many messages from someone else" if entries
+    messages = app.chat.received()
+    if len(messages) < int(count):
+        app.screen.notice("there aren't that many messages from someone else" if messages
                           else "there is no message from someone else yet")
         return
-    entry = entries[-int(count)]
-    mine = app.server.serial
-    reaction = Reaction(emoji, entry.serial, entry.time, removed=mine in entry.reactions.get(emoji, ()))
-    entry, changed = app.history.react(mine, reaction)
-    if not changed:
+    message = messages[-int(count)]
+    if not app.chat.react(message["serial"], message["time"], emoji):
         app.screen.notice("that message can't take more reactions")
-        return
-    app.server.send_reaction(reaction)
-    app.screen.reaction(describe_reaction(app.name, reaction, entry), entry, rings=False)
-    app.room.warn_if_alone()
 
 
 @command("/connect <host[:port]>", "connect to a peer that discovery doesn't find")
 def connect(app, argument):
-    try:
-        app.room.connect(argument)
-    except ValueError as error:
-        app.screen.notice(str(error))
+    if not app.chat.connect(argument):
+        app.screen.notice(f"not a valid address: {argument}")
 
 
 @command("/sound", "switch the sound for new messages off or on")
@@ -109,19 +98,19 @@ def switch_sound(app, argument):
 
 @command("/share [off]", "let others plot a simulated signal")
 def share(app, argument):
-    shared = app.server.shared_signal()
+    sharing = app.chat.sharing
     if argument not in ("", "off"):
         app.screen.notice("only a simulated signal can be shared, with /share, and /share off stops it")
-    elif argument and shared:
-        app.server.unshare()
+    elif argument and sharing:
+        app.chat.share(False)
         app.screen.notice("no longer sharing")
     elif argument:
         app.screen.notice("you aren't sharing a signal")
-    elif shared:
+    elif sharing:
         app.screen.notice("you are already sharing a signal, /share off stops it")
     else:
-        app.server.share()
-        app.screen.notice(f"sharing a simulated signal, others can type /plot {app.name}")
+        app.chat.share(True)
+        app.screen.notice(f"sharing a simulated signal, others can type /plot {app.chat.name}")
 
 
 @command("/plot <name|off>", "draw the signal that someone shares")
@@ -133,19 +122,23 @@ def plot(app, argument):
         if not app.plot.stop():
             app.screen.notice("there is no plot")
         return
-    found = app.room.named(argument) + [app.server] * (argument == app.name)
+    found = [person for person in app.chat.who() if person["name"] == argument]
     if not argument:
         app.screen.notice("type /plot and the name of someone who shares a signal")
     elif not found:
         app.screen.notice(f"nobody here is called {argument}")
     elif len(found) > 1:
         app.screen.notice(f"{len(found)} people here are called {argument}, so it isn't clear whom you mean")
-    elif found[0] is not app.server and found[0].connection is None:
+    elif not found[0]["connected"]:
         app.screen.notice(f"you can't connect to {argument}, so you can't see their signals")
-    elif not found[0].shared_signal():
+    elif not found[0]["shares"]:
         app.screen.notice(f"{argument} isn't sharing a signal")
     else:
-        app.plot.start(argument, found[0])
+        app.plot.stop()
+        # The end of the last one must not be taken for the end of this one.
+        show_events(app)
+        if not app.plot.start(argument, found[0]["serial"]):
+            app.screen.notice(f"the plot of {argument}'s signal has ended")
 
 
 @command("/update", "get the newest version and restart")

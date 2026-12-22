@@ -47,5 +47,5 @@ def padded(emoji):
     but some terminals only advance by the one column of their first character."""
     drawn = [char for char in emoji if unicodedata.category(char) not in ("Mn", "Me", "Cf")]
     # One that this Python doesn't know yet is wide, as all new ones are.
-    narrow = len(drawn) == 1 and unicodedata.east_asian_width(drawn[0]) not in "WF" and unicodedata.category(drawn[0]) != "Cn"
-    return emoji + " " * narrow
+    wide = [unicodedata.east_asian_width(char) in "WF" or unicodedata.category(char) == "Cn" for char in drawn]
+    return emoji + " " * (wide == [False])

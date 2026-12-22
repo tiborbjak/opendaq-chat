@@ -6,6 +6,13 @@ from unittest.mock import Mock, patch
 
 from opendaq_chat.core.messages import Hears
 from opendaq_chat.core.room import Peer, Room
+from opendaq_chat.events import show
+
+
+def show_in(notices):
+    """Returns what a room needs to have its events shown in this list."""
+    app = SimpleNamespace(screen=SimpleNamespace(notice=notices.append))
+    return lambda event, **contents: show(app, {"event": event, **contents})
 
 
 class Unreadable:
@@ -56,9 +63,9 @@ class ScanTest(unittest.TestCase):
 class SharingTest(unittest.TestCase):
     def test_sharing_is_noticed_once_with_a_clean_name(self):
         notices = []
-        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None)
+        room = Room(None, "opendaq-chat", "mine", show_in(notices), None, True, None)
         signal = SimpleNamespace(name="\x1b[2JAI0")
-        peer = SimpleNamespace(name="ana", shares=None, shared_signal=lambda: signal)
+        peer = SimpleNamespace(serial="1", name="ana", shares=None, shared_signal=lambda: signal)
         for signal in (signal, signal, None, None):
             room._check_shares(peer)
         self.assertEqual(notices, ["ana is sharing \ufffd[2JAI0, type /plot ana to see it",
@@ -67,7 +74,7 @@ class SharingTest(unittest.TestCase):
 
     def test_a_device_removed_while_looking_does_not_drop_the_peer(self):
         notices = []
-        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None)
+        room = Room(None, "opendaq-chat", "mine", show_in(notices), None, True, None)
         peer = Peer("1", "ana")
         peer.shares = "AI0"
         peer.connection = SimpleNamespace(connected=lambda: True, receive=lambda: [])
@@ -84,7 +91,7 @@ class UnreachableTest(unittest.TestCase):
     def setUp(self):
         self.notices = []
         self.instance = FakeInstance()
-        self.room = Room(self.instance, "opendaq-chat", "mine", SimpleNamespace(notice=self.notices.append), None,
+        self.room = Room(self.instance, "opendaq-chat", "mine", show_in(self.notices), None,
                          discovery=True, history=None)
 
     def scan(self, times, *devices):
@@ -133,9 +140,8 @@ class UnreachableTest(unittest.TestCase):
 
 class DeliveryTest(unittest.TestCase):
     def test_delivers_only_while_the_peer_is_not_connected_to_me(self):
-        screen = SimpleNamespace(notice=lambda text: None)
-        room = Room(None, "opendaq-chat", "mine", screen, lambda *args: None, True, SimpleNamespace(dump=lambda: "[]"),
-                    server=SimpleNamespace(name="me"))
+        room = Room(None, "opendaq-chat", "mine", show_in([]), lambda *args: None, True,
+                    SimpleNamespace(dump=lambda: "[]"), server=SimpleNamespace(name="me"))
         peer = room._peers["1"] = Peer("1", "ana")
         peer.connection = SimpleNamespace(can_deliver=True)
         peer.deliver_at = monotonic() - 1
@@ -152,7 +158,7 @@ class DeliveryTest(unittest.TestCase):
 class VersionTest(unittest.TestCase):
     def notices(self, mine, *versions, serials=None):
         notices = []
-        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None, mine)
+        room = Room(None, "opendaq-chat", "mine", show_in(notices), None, True, None, mine)
         for i, version in enumerate(versions):
             serial = serials[i] if serials else str(i)
             peer = SimpleNamespace(name=f"peer{i}", serial=serial, hears_me=threading.Event())

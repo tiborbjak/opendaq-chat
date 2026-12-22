@@ -1,16 +1,9 @@
 """Draws the signal that someone shares on one line."""
-import logging
 import math
 import threading
 from collections import deque
 
-import opendaq as daq
 from prompt_toolkit.utils import get_cwidth
-
-from .core.signals import last_sample
-from .text import clean_name
-
-log = logging.getLogger("opendaq_chat")
 
 INTERVAL = 0.1
 MAX_VALUES = 60
@@ -56,16 +49,20 @@ def plot_line(label, unit, values, width):
 class Plot:
     """Keeps the screen's plot up to date from a thread, one value per interval."""
 
-    def __init__(self, screen):
+    def __init__(self, screen, chat):
         self._screen = screen
+        self._chat = chat
         self._thread = None
 
-    def start(self, name, source):
-        """Plots what `source.shared_signal()` returns, until that changes."""
-        self.stop()
+    def start(self, name, serial):
+        """Plots what this person shares until `stop`. Returns False if that is nothing."""
+        signal = self._chat.watch(serial)
+        if not signal:
+            return False
         self._stopped = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(name, source, self._stopped), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(f"{name}'s {signal}", self._stopped), daemon=True)
         self._thread.start()
+        return True
 
     def stop(self):
         """Returns whether there was a plot."""
@@ -75,28 +72,13 @@ class Plot:
         self._thread.join(STOP_TIMEOUT)
         return True
 
-    def _run(self, name, source, stopped):
-        end = f"the plot of {name}'s signal has ended"
-        try:
-            self._draw(name, source, stopped)
-        except ValueError as error:
-            end = f"can't plot {name}'s signal: {error}"
-        except Exception:
-            log.exception("the plot failed")
-        self._screen.plot(None)
-        if not stopped.is_set():
-            self._screen.notice(end)
-
-    def _draw(self, name, source, stopped):
-        signal = source.shared_signal()
-        if signal is None:
-            return
-        reader = daq.PacketReader(signal)
-        label = f"{name}'s {clean_name(signal.name)}"
+    def _run(self, label, stopped):
         unit = ""
         values = deque(maxlen=MAX_VALUES)
-        while not stopped.wait(INTERVAL) and source.shared_signal() == signal:
-            if sample := last_sample(reader.read_all()):
-                value, unit = sample
-                values.append(value)
+        while not stopped.wait(INTERVAL):
+            if sample := self._chat.read_watched():
+                unit = sample["unit"]
+                values.append(sample["value"])
             self._screen.plot(plot_line(label, unit, list(values), self._screen.columns()))
+        self._chat.watch("")
+        self._screen.plot(None)

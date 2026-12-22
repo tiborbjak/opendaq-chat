@@ -7,12 +7,13 @@ from types import SimpleNamespace
 
 import opendaq as daq
 
-from opendaq_chat.cli import room_id
+from opendaq_chat.core.chat import room_id
 from opendaq_chat.core.server import Server
 
 log_file, log_path = tempfile.mkstemp(suffix=".log")
 os.close(log_file)
-server = Server("mal\x1b[31m\nlory", uuid.uuid4().hex, room_id(), [int(sys.argv[1])], False,
+room = room_id(os.environ["OPENDAQ_CHAT_ROOM"])
+server = Server("mal\x1b[31m\nlory", uuid.uuid4().hex, room, [int(sys.argv[1])], False,
                 SimpleNamespace(dump=lambda: sys.argv[2]), daq.BasicFileLoggerSink(log_path))
 server._instance.root_device.remove_property("Deliver")
 print("ready", flush=True)

@@ -3,14 +3,13 @@ import json
 import threading
 from dataclasses import dataclass, field, replace
 
-from ..emojis import is_emoji, padded
-from ..text import clean_name, shorten
+from ..emojis import is_emoji
+from ..text import clean_name
 from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, is_serial, read_text
 
 MAX_ENTRIES = 200
 MAX_BYTES = 256 * 1024
 MAX_SHOWN = 20
-MAX_QUOTED = 40
 MAX_EMOJI = 20
 MAX_REACTORS = 50
 
@@ -28,18 +27,9 @@ class Entry:
     def key(self):
         return self.serial, self.time, self.text
 
-    @property
-    def counts(self):
-        """The reactions as shown after the message."""
-        return "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in self.reactions.items())
-
-
-def message_key(serial, sent, text):
-    """Returns the key of the entry for this message, or None if its time is so absurd that it can't have one."""
-    try:
-        return serial, sent.timestamp(), text
-    except MALFORMED:
-        return None
+    def plain(self):
+        """Returns the message as frontends get it, with a count for each emoji."""
+        return {**vars(self), "reactions": {emoji: len(serials) for emoji, serials in self.reactions.items()}}
 
 
 def make_entry(serial, name, sent, text):
@@ -66,15 +56,6 @@ def join_reactions(reactions, more):
         if serials and (emoji in joined or len(joined) < MAX_EMOJI):
             joined[emoji] = serials
     return joined
-
-
-def describe_reaction(name, reaction, entry):
-    """Returns what to show for a reaction to the entry, which is None if it isn't known here."""
-    emoji = padded(reaction.emoji)
-    done = f"{name} took back {emoji} from" if reaction.removed else f"{name} reacted {emoji} to"
-    if entry is None:
-        return f"{done} an earlier message"
-    return f'{done} {entry.name}: "{shorten(entry.text, MAX_QUOTED)}"{entry.counts}'
 
 
 def parse(data):
@@ -146,10 +127,18 @@ class History:
         with self._lock:
             return list(self._entries.values())[-count:]
 
-    def counts(self, key, default=""):
-        """Returns the reactions to the message with this key as they are now, or the default if it isn't here."""
+    def find(self, serial, time):
+        """Returns the message of this author and time as it is now, or None if it isn't here."""
         with self._lock:
-            return self._entries[key].counts if key in self._entries else default
+            return self._find(serial, time)
+
+    def _find(self, serial, time):
+        return next((entry for entry in self._entries.values() if (entry.serial, entry.time) == (serial, time)), None)
+
+    def message(self, serial, name, time, text):
+        """Returns a message that was just sent or received as frontends get it, whether it is kept or not."""
+        kept = self.find(serial, time)
+        return Entry(serial, name, time, text, kept.reactions if kept else {}).plain()
 
     def not_from(self, serial):
         """Returns those that were fetched by time, and then the live ones as they arrived, whatever their clocks say."""
@@ -164,8 +153,7 @@ class History:
         Returns the message as it is now, or None if it isn't here, and whether its reactions have changed.
         """
         with self._lock:
-            entry = next((entry for entry in self._entries.values()
-                          if (entry.serial, entry.time) == (reaction.serial, reaction.time)), None)
+            entry = self._find(reaction.serial, reaction.time)
             if entry is None:
                 return None, False
             if reaction.removed:

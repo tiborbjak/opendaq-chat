@@ -66,9 +66,8 @@ class SampleTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     def test_who_can_not_be_plotted(self):
         notices = []
-        silent = SimpleNamespace(shared_signal=lambda: None)
-        peers = {"bob": [silent], "cyn": [silent, silent]}
-        app = SimpleNamespace(name="ana", server=silent, room=SimpleNamespace(named=lambda name: peers.get(name, [])),
+        people = [{"name": name, "connected": True, "shares": ""} for name in ("ana", "bob", "cyn", "cyn")]
+        app = SimpleNamespace(chat=SimpleNamespace(who=lambda: people),
                               screen=SimpleNamespace(notice=notices.append, can_plot=True),
                               plot=SimpleNamespace(stop=lambda: False))
         for name in ("", "dee", "bob", "ana", "cyn", "off"):

@@ -86,6 +86,14 @@ def read_number(data):
     return number if type(number) is int else None
 
 
+def read_time(data, sent):
+    """Returns when a valid message was sent, as the history has it if its time isn't too absurd for that."""
+    try:
+        return sent.timestamp()
+    except MALFORMED:
+        return float(json.loads(data)["time"])
+
+
 def encode_delivery(delivery):
     content = {"history": delivery.history} if delivery.message is None else {"message": delivery.message.decode()}
     return json.dumps({"serial": delivery.serial, "name": delivery.name, **content}, ensure_ascii=False)

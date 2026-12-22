@@ -3,9 +3,9 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.core.history import (MAX_BYTES, MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History,
-                                       describe_reaction)
+from opendaq_chat.core.history import MAX_BYTES, MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History
 from opendaq_chat.core.messages import MAX_CLOCK_DIFFERENCE, Reaction
+from opendaq_chat.events import Message, describe_reaction
 
 NOW = time.time()
 
@@ -71,8 +71,9 @@ class HistoryTest(unittest.TestCase):
             reaction = Reaction("👍", serial, sent.timestamp())
             entry, changed = mine.react("c", reaction)
             self.assertEqual(changed, entry is not None)
-            self.assertEqual(describe_reaction("cyn", reaction, entry), f"cyn reacted 👍 to {quoted}")
-            self.assertEqual(describe_reaction("cyn", reaction._replace(removed=True), entry),
+            quote = Message(**entry.plain()) if entry else None
+            self.assertEqual(describe_reaction("cyn", "👍", False, quote), f"cyn reacted 👍 to {quoted}")
+            self.assertEqual(describe_reaction("cyn", "👍", True, quote),
                              f"cyn took back 👍 from {quoted}")
 
     def test_reactions_are_added_once_and_taken_back(self):

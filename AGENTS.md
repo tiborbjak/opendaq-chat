@@ -141,17 +141,17 @@ Do this only for the computer that can't be reached. **On a managed computer, IT
 
 - **Target openDAQ 3.50 only, and don't work around its bugs.** Use the API as intended. If openDAQ misbehaves, report it with a small reproduction and don't loosen a test to hide it.
 - **Never connect to a device that isn't a chat peer.** There may be real measurement devices on the network. Discovery connects only to devices whose manufacturer is exactly the room's id. Never loosen that check, not even for a test. The only exception is the simulated device (`daqref://device0`) that `/share` runs inside the app's own process.
-- Peers may only read my device and call its functions. The permissions in `server.py` also keep them from making it connect to other devices.
+- Peers may only read my device and call its functions. The permissions in `core/server.py` also keep them from making it connect to other devices.
 - `/plot` finds a shared signal in the peer's device tree, not through a message, so it also works for someone who joins later.
 - **Tests and experiments always use a random `OPENDAQ_CHAT_ROOM`**, so they stay out of the real room.
 - **The app never changes a firewall.**
 - **Everything a peer sends is untrusted.** Validate it, and clean it before it reaches the terminal or the log.
-- **3.50 allows only one thread at a time to send on a signal**, so all sending goes through the lock in `server.py`.
+- **3.50 allows only one thread at a time to send on a signal**, so all sending goes through the lock in `core/server.py`.
 - Each app runs two openDAQ instances, one that serves my `outbox` and one that connects to the peers. With one instance, peers would see each other nested in my device tree.
 - On Windows, openDAQ can serve on a port that is already taken, so the app can't move on to the next one there. The two tests for that are skipped.
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
-- Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
-- `Chat`, `Send` and `Who` on the root device are for clients that aren't chat apps, such as openDAQ's GUI. `view.py` posts and updates in its own thread, because openDAQ's threads call `Send`. `History` is hidden there, but peers still find it.
+- Peers fetch the messages from before they came by calling the function property `History` of the root device. `core/history.py` merges them and doesn't need openDAQ.
+- `Chat`, `Send` and `Who` on the root device are for clients that aren't chat apps, such as openDAQ's GUI. `core/view.py` posts and updates in its own thread, because openDAQ's threads call `Send`. `History` is hidden there, but peers still find it.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
 - A connection carries messages from the device to the client. If a peer doesn't connect to me within 3 seconds after I connected to it, I deliver my messages by calling the function property `Deliver` of its device, until it does connect. Its `hears` says so: `delivering` lists the peers it has no connection to. Messages are numbered, so one that comes both ways is shown once.
 - Never let two peers deliver to each other: calling a remote function from Python blocks the whole app until the answer comes, so both would freeze for 10 seconds.
@@ -163,7 +163,52 @@ Do this only for the computer that can't be reached. **On a managed computer, IT
 - **Never run `/update` against the real origin from a test.** `tests/test_update.py` uses a local one and a fake pip.
 - A peer's version is the number of commits in its clone, sent along with `hears`.
 - On Windows, `/update` runs the new app as a child process, because there is no real exec. Nobody has tried that yet.
+- **The frontend uses nothing of `opendaq_chat/core/` but its interface**, described below, and never imports `opendaq`. The core knows nothing about the terminal, commands or the wording of notices. Both may use `text.py` and `emojis.py`. `tests/test_core.py` checks the imports.
+- Names like `:tada:` become emoji in the frontend. The one exception is `Send`, in `core/view.py`, because no frontend sees that text before the peers do.
+- Two cores in one Python process block each other as soon as one calls a function of the other, so tests run each in a process of its own.
 - Keep it small. Comments only say what the code can't.
 - Commit messages are one line, without agent attribution. Never push.
+
+## The interface of the core
+
+`Chat` in `opendaq_chat/core/chat.py` is one user in a room. The core is meant to become an openDAQ module, so all arguments, results and events are only numbers, strings and booleans, or lists and dicts of them.
+A message is a dict with the `serial` and `name` of its author, `time`, `text` and `reactions`, a count for each emoji. The serial and the time identify it.
+
+| Call or state | Does or returns | In the module |
+|---|---|---|
+| `Chat(name, room, ports, discovery, version, log_path)` | serves on the first free port, or raises RuntimeError | creates the component, with these as its config |
+| `start()` | looks for peers and offers the chat to other clients | part of adding it |
+| `close()` | leaves the room | part of removing it |
+| `disconnect()` | then drops the connections and frees the port | part of removing it |
+| `name`, `serial`, `port` | | read-only properties |
+| `sharing`, `share(on)` | whether I share the simulated signal, and changing that | a boolean property |
+| `send(text)` | false if it is empty or too long | function property |
+| `react(serial, time, emoji)` | reacts, or takes the same reaction back; false if that isn't possible | function property |
+| `connect(address)` | false if malformed; the rest comes as the event `connection` | function property |
+| `who()` | a dict per person, me first: `serial`, `name`, `me`, `hears_me`, `connected`, `shares` (the signal's name or "") | function property |
+| `history(count)` | the last messages by time | function property |
+| `received()` | those from others in the order they arrived | function property |
+| `reactions(serial, time)` | the counts as they are now, or None | function property |
+| `watch(serial)` | starts to read this person's signal and returns its name; "" stops | function property, or the shared signal itself |
+| `read_watched()` | the last `value` and its `unit`, or {} if there is no new one | function property, or a reader in the frontend |
+| `wait_for_events()`, `read_events()` | waits for events, false once closed; returns those since the last time | a reader of the signal below |
+
+In the module, the events would be a signal with one JSON string for each. Here, each is a dict with its name as `event`:
+
+| Event | Contents |
+|---|---|
+| `message` | `message`, `own`, `alone` (nobody hears me) |
+| `reaction` | `serial`, `name`, `emoji`, `removed`, `message` ({} if it isn't known), `own`, `alone` |
+| `joined`, `left` | `serial`, `name` |
+| `sharing_started`, `sharing_stopped` | `serial`, `name`, `signal` |
+| `watching_stopped` | `serial`, `name`, `reason`: `left`, `stopped_sharing`, `changed` or `not_plain_numbers`; `read_watched` is what notices it |
+| `newer_version` | `serial`, `name`, `version` |
+| `peer_unreachable` | `host`, `port` |
+| `connection` | `address`, `name`, `result`: `connected`, `connected_one_way`, `already_connected`, `myself`, `not_a_peer` or `failed` |
+| `history_merged` | `messages` that weren't known, by time |
+
+The core never calls the frontend. Events wait until the frontend reads them, in whichever thread it likes, so a slow one can't block the threads that serve the peers. The app reads them in a thread of its own, and after each line that was typed, so what the line caused is shown before the next prompt.
+
+## Running tests side by side
 
 `OPENDAQ_CHAT_TEST_PORT` moves the ports the tests use, so several runs can go side by side.

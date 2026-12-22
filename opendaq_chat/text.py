@@ -3,6 +3,8 @@ import re
 import unicodedata
 from datetime import date, datetime
 
+from .emojis import padded
+
 MAX_NAME_LENGTH = 32
 
 # These reorder the text around them on the terminal.
@@ -29,3 +31,8 @@ def past_text(entry, name):
     time = datetime.fromtimestamp(entry.time)
     day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
     return f"[{day}{time:%H:%M}] {name}: {entry.text}"
+
+
+def reaction_counts(reactions):
+    """Returns the reactions as shown after the message."""
+    return "".join(f"  {padded(emoji)} {count}" for emoji, count in reactions.items())

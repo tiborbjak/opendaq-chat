@@ -8,10 +8,9 @@ from time import monotonic
 import opendaq as daq
 
 from ..text import clean, clean_name
-from .history import describe_reaction, message_key
 from .messages import (Delivery, Hears, Reaction, decode, decode_delivery, encode_delivery, encode_hears,
-                       parse_address, read_number)
-from .signals import shared_signal
+                       parse_address, read_number, read_time)
+from .signals import shared_name, shared_signal
 
 log = logging.getLogger("opendaq_chat")
 
@@ -34,7 +33,7 @@ MAX_ADDRESS_LENGTH = 64
 
 
 class NotAPeer(Exception):
-    """The device must not be in the room."""
+    """The device must not be in the room. The message is the result of connecting to it."""
 
 
 def address_of(info):
@@ -121,11 +120,12 @@ class Room:
     doesn't get my messages that way. I deliver them to it with a function of its device.
     """
 
-    def __init__(self, instance, room, serial, screen, send_hears, discovery, history, version=None, server=None):
+    def __init__(self, instance, room, serial, emit, send_hears, discovery, history, version=None, server=None):
         self._instance = instance
         self._room = room
         self._serial = serial
-        self._screen = screen
+        # Called with the name of an event and its contents. Must not block.
+        self._emit = emit
         self._send_hears = send_hears
         self._hears_lock = threading.Lock()
         self._discovery = discovery
@@ -153,13 +153,18 @@ class Room:
         return sorted(peer.name if peer.hears_me.is_set() else f"{peer.name} (can't hear you)"
                       for peer in list(self._peers.values()))
 
-    def named(self, name):
-        """Returns the peers with this name."""
-        return [peer for peer in list(self._peers.values()) if peer.name == name]
+    def people(self):
+        """Returns the peers as frontends get them."""
+        return [{"serial": peer.serial, "name": peer.name, "me": False, "hears_me": peer.hears_me.is_set(),
+                 "connected": peer.connection is not None, "shares": shared_name(peer)}
+                for peer in list(self._peers.values())]
 
-    def warn_if_alone(self):
-        if not any(peer.hears_me.is_set() for peer in list(self._peers.values())):
-            self._screen.notice("nobody has joined yet, so this may not have reached anyone")
+    def peer(self, serial):
+        return self._peers.get(serial)
+
+    def alone(self):
+        """Returns whether nobody hears me."""
+        return not any(peer.hears_me.is_set() for peer in list(self._peers.values()))
 
     def connect(self, address):
         """Connects in the background. Raises ValueError if the address is malformed."""
@@ -238,36 +243,37 @@ class Room:
         count += 1
         if count >= FAILURES_BEFORE_NOTICE and monotonic() - since >= TIME_BEFORE_NOTICE:
             count = None
-            self._screen.notice(f"found a peer at {host} but can't connect, a firewall there may be blocking "
-                                f"port {port}; they can /update and /connect to you instead")
+            self._emit("peer_unreachable", host=host, port=port)
         self._failures[address] = since, count
 
     def _connect(self, address):
+        name = ""
         try:
             peer = self._add(f"daq.nd://{address}")
-            if not peer.connection.can_deliver and not peer.hears_me.wait(HEARS_TIMEOUT):
-                self._screen.notice(f"connected to {peer.name}, who can't hear you until they connect to you")
+            name = peer.name
+            one_way = not peer.connection.can_deliver and not peer.hears_me.wait(HEARS_TIMEOUT)
+            result = "connected_one_way" if one_way else "connected"
         except NotAPeer as error:
-            self._screen.notice(f"{address}: {error}")
+            result = str(error)
         except Exception as error:
             log.exception("could not connect to %s", address)
-            duplicate = "already exists" in str(error)
-            self._screen.notice(f"{address}: already connected" if duplicate else f"could not connect to {address}")
+            result = "already_connected" if "already exists" in str(error) else "failed"
+        self._emit("connection", address=address, name=name, result=result)
 
     def _add(self, connection_string):
         device = self._instance.add_device(connection_string)
         try:
             serial = device.info.serial_number
             if device.info.manufacturer != self._room:
-                raise NotAPeer("not a chat peer")
+                raise NotAPeer("not_a_peer")
             if serial == self._serial:
-                raise NotAPeer("that's you")
+                raise NotAPeer("myself")
             known = self._peers.get(serial)
             if known and known.connection:
-                raise NotAPeer("already connected")
+                raise NotAPeer("already_connected")
             outbox = next((signal for signal in device.signals if signal.local_id == "outbox"), None)
             if outbox is None:
-                raise NotAPeer("not a chat peer")
+                raise NotAPeer("not_a_peer")
             connection = Connection(device, outbox)
         except Exception:
             self._remove(device)
@@ -287,9 +293,13 @@ class Room:
                 connection = peer.connection
                 data = connection.history() if connection else None
                 if data is not None:
-                    self._screen.history(self._history.merge(data))
+                    self._merge_history(data)
             except Exception as error:
                 log.warning("no history from %r: %s", peer.name, clean(str(error)))
+
+    def _merge_history(self, data):
+        if new := self._history.merge(data):
+            self._emit("history_merged", messages=[entry.plain() for entry in new])
 
     def _tell_hears(self):
         # Locked as a whole, so an older list can't follow a newer one.
@@ -348,7 +358,7 @@ class Room:
             self._receive(peer, delivery.message, delivered=True)
             return
         try:
-            self._screen.history(self._history.merge(delivery.history))
+            self._merge_history(delivery.history)
         except ValueError as error:
             log.warning("no history from %r: %s", peer.name, error)
 
@@ -401,9 +411,12 @@ class Room:
         if isinstance(message, Reaction):
             entry, changed = self._history.react(peer.serial, message)
             if changed or entry is None:
-                self._screen.reaction(describe_reaction(peer.name, message, entry), entry, rings=not message.removed)
+                self._emit("reaction", serial=peer.serial, name=peer.name, emoji=message.emoji, removed=message.removed,
+                           message=entry.plain() if entry else {}, own=False, alone=False)
         elif self._history.add(peer.serial, peer.name, *message):
-            self._screen.message(message.time, peer.name, message.text, message_key(peer.serial, *message))
+            sent = read_time(data, message.time)
+            self._emit("message", message=self._history.message(peer.serial, peer.name, sent, message.text), own=False,
+                       alone=False)
 
     def _update_hears(self, peer, message):
         hears_me = self._serial in message.serials
@@ -422,12 +435,12 @@ class Room:
     def _update_hears_me(self, peer, hears_me):
         if hears_me and not peer.hears_me.is_set():
             peer.hears_me.set()
-            self._screen.notice(f"{peer.name} joined")
+            self._emit("joined", serial=peer.serial, name=peer.name)
             # The peer missed any list that was sent before it heard me.
             self._tell_hears()
         elif not hears_me and peer.hears_me.is_set():
             peer.hears_me.clear()
-            self._screen.notice(f"{peer.name} left")
+            self._emit("left", serial=peer.serial, name=peer.name)
 
     def _check_shares(self, peer):
         try:
@@ -438,9 +451,9 @@ class Room:
             return
         if signal and not peer.shares:
             peer.shares = clean_name(signal.name)
-            self._screen.notice(f"{peer.name} is sharing {peer.shares}, type /plot {peer.name} to see it")
+            self._emit("sharing_started", serial=peer.serial, name=peer.name, signal=peer.shares)
         elif peer.shares and not signal:
-            self._screen.notice(f"{peer.name} stopped sharing {peer.shares}")
+            self._emit("sharing_stopped", serial=peer.serial, name=peer.name, signal=peer.shares)
             peer.shares = None
 
     def _check_version(self, peer, version):
@@ -449,7 +462,7 @@ class Room:
         if version > self._newest_version:
             self._newest_version = version
             self._newer_peers.add(peer.serial)
-            self._screen.notice(f"{peer.name} has a newer version, type /update to get it")
+            self._emit("newer_version", serial=peer.serial, name=peer.name, version=version)
 
     def _drop(self, peer, connection):
         """Drops the peer unless it has another connection by now."""

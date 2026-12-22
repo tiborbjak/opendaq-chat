@@ -14,6 +14,8 @@ FREQUENCY = 0.3
 
 
 class Server:
+    left = False
+
     def __init__(self, name, serial, room, ports, discovery, history, log_sink):
         """Serves on the first of the ports that is free. Raises the error of the last one if none is."""
         info = daq.DeviceInfoConfig(name, "")

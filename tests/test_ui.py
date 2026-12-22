@@ -7,7 +7,7 @@ from unittest import mock
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.output import DummyOutput
 
-from opendaq_chat.core.history import Entry
+from opendaq_chat.events import Message
 from opendaq_chat.ui import BELL_INTERVAL, Line, PlainScreen, TerminalScreen, rows_taken
 
 NOW = datetime.now()
@@ -38,7 +38,7 @@ class BellTest(unittest.TestCase):
         screen = TerminalScreen()
         self.assertEqual(self.rings(screen.own_message, NOW, "ana", "hi"), 0)
         self.assertEqual(self.rings(screen.notice, "bob joined"), 0)
-        self.assertEqual(self.rings(screen.history, [Entry("b", "bob", 0, "old")]), 0)
+        self.assertEqual(self.rings(screen.history, [Message("b", "bob", 0, "old")]), 0)
         self.assertEqual(self.rings(screen.message, NOW, "bob", "hi"), 1)
         self.clock.return_value += BELL_INTERVAL
         self.assertEqual(self.rings(screen.reaction, "bob reacted"), 1)

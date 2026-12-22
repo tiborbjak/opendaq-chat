@@ -6,9 +6,10 @@ import signal
 import socket
 
 from opendaq_chat import cli
+from opendaq_chat.core import chat
 
 
-class BlockedServer(cli.Server):
+class BlockedServer(chat.Server):
     def __init__(self, name, serial, room, ports, discovery, *args):
         super().__init__(name, serial, room, ports, True, *args)
         self.stop()
@@ -31,5 +32,5 @@ class BlockedServer(cli.Server):
         self._server.enable_discovery()
 
 
-cli.Server = BlockedServer
+chat.Server = BlockedServer
 cli.run()
