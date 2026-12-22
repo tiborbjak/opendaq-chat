@@ -123,7 +123,9 @@ Tell them:
 # Changing the code
 
 - **Target openDAQ 3.50 only, and don't work around its bugs.** Use the API as intended. If openDAQ misbehaves, report it with a small reproduction and don't loosen a test to hide it.
-- **Never connect to a device that isn't a chat peer.** There may be real measurement devices on the network. Discovery connects only to devices whose manufacturer is exactly the room's id. Never loosen that check, not even for a test.
+- **Never connect to a device that isn't a chat peer.** There may be real measurement devices on the network. Discovery connects only to devices whose manufacturer is exactly the room's id. Never loosen that check, not even for a test. The only exception is the simulated device (`daqref://device0`) that `/share` runs inside the app's own process.
+- Peers may only read my device and call its functions. The permissions in `server.py` also keep them from making it connect to other devices.
+- `/plot` finds a shared signal in the peer's device tree, not through a message, so it also works for someone who joins later.
 - **Tests and experiments always use a random `OPENDAQ_CHAT_ROOM`**, so they stay out of the real room.
 - **Everything a peer sends is untrusted.** Validate it, and clean it before it reaches the terminal or the log.
 - **3.50 allows only one thread at a time to send on a signal**, so all sending goes through the lock in `server.py`.

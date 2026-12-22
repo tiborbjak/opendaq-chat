@@ -44,6 +44,8 @@ Nobody can check what is passed on: a peer can make up earlier messages and reac
 | `/history [n]` | show the last n messages, 20 by default |
 | `/react <emoji> [n]` | react to the last message from someone else, or to the n-th last, such as `/react :tada: 2`; the same again takes it back |
 | `/sound` | switch the sound for messages and reactions from others off or on |
+| `/share [off]` | let others plot a simulated signal, or stop |
+| `/plot <name\|off>` | draw the signal that someone shares below the prompt, or stop |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
 | `/update` | get the newest version from the repository you cloned and restart |
 | `/help` | explain the commands |
@@ -64,6 +66,19 @@ The sound is your terminal's bell, at most once every 2 seconds. Some terminals 
 The first line the app prints names its log file.
 When a peer has a newer version, the app says so. `/update` never touches your own changes: if they are in the way, it says so and does nothing.
 Set `OPENDAQ_CHAT_ROOM` to any text to only meet peers that set the same one.
+
+### Live signals
+
+`/share` adds openDAQ's simulated device to your app, and everyone in the room is told. It is the only device that can be shared.
+`/plot ana` then draws ana's signal on one line at the bottom of the terminal, while the chat goes on above it:
+
+```
+ana's AI0  ▁▁▂▂▃▄▅▆▆▇████▇▇▆▅▄▃▂▂▁▁▁▁▂▃▃▄▅▆▇▇███▇▇▆▅     3.38 V
+```
+
+It takes one value every tenth of a second, shows up to the last 6 seconds and scales them to their own range, so a fast signal looks jagged.
+There is one plot at a time. It ends when the other one leaves or stops sharing.
+Others can read the simulated device, but not change it.
 
 ## Test
 

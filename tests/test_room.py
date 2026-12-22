@@ -47,6 +47,18 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(instance.added, ["new peer", "another new peer"])
 
 
+class SharingTest(unittest.TestCase):
+    def test_sharing_is_noticed_once_with_a_clean_name(self):
+        notices = []
+        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None)
+        signal = SimpleNamespace(name="\x1b[2JAI0")
+        peer = SimpleNamespace(name="ana", shares=None, shared_signal=lambda: signal)
+        for signal in (signal, signal, None, None):
+            room._check_shares(peer)
+        self.assertEqual(notices, ["ana is sharing \ufffd[2JAI0, type /plot ana to see it",
+                                   "ana stopped sharing \ufffd[2JAI0"])
+
+
 class VersionTest(unittest.TestCase):
     def notices(self, mine, *versions, serials=None):
         notices = []

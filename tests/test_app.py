@@ -289,6 +289,38 @@ class AppTest(unittest.TestCase):
         ana.expect(r"\* nobody has joined yet, so this may not have reached anyone")
         self.quit(ana)
 
+    def test_sharing_reaches_those_who_are_here_and_those_who_come_later(self):
+        ana, bob = Peer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+        ana.send("/share")
+        ana.expect(r"\* sharing a simulated signal, others can type /plot ana")
+        ana.send("/share")
+        ana.expect(r"\* you are already sharing.*")
+        bob.expect(r"\* ana is sharing AI0, type /plot ana to see it")
+        cyn = Peer(self, "cyn", PORT + 2)
+        cyn.expect(r"\* ana is sharing AI0, type /plot ana to see it")
+        cyn.send("/plot ana")
+        cyn.expect(r"\* a plot needs a terminal to draw in")
+        ana.send("/share off")
+        for peer in (bob, cyn):
+            peer.expect(r"\* ana stopped sharing AI0")
+        ana.send("/share")
+        for peer in (bob, cyn):
+            peer.expect(r"\* ana is sharing AI0.*", count=2)
+            peer.send("still here")
+            ana.expect(r"\[\d\d:\d\d\] \w+: still here")
+        self.quit(ana, bob, cyn)
+
+    def test_peers_can_not_change_a_device(self):
+        ana = Peer(self, "ana", PORT, "--no-discovery")
+        ana.send("/share")
+        ana.expect(r"\* sharing.*")
+        meddler = Process(self, str(Path(__file__).with_name("meddler.py")), str(PORT))
+        meddler.expect("done")
+        self.assertEqual([line for line in meddler.lines if "Access denied" not in line], ["done"])
+        self.quit(ana)
+
     def test_malformed_data_is_not_shown(self):
         entry = {"serial": "1", "name": "\x1b[1meve", "time": 0, "text": "old\x07"}
         history = json.dumps([5, {**entry, "text": 5}, entry, {**entry, "time": 1e11}])

@@ -11,6 +11,7 @@ from prompt_toolkit.application import get_app
 from prompt_toolkit.filters import Condition, completion_is_selected, has_completions
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.patch_stdout import patch_stdout
+from prompt_toolkit.styles import Style
 
 from .emojis import MAX_FOUND, UNFINISHED, EmojiCompleter
 
@@ -23,6 +24,8 @@ DIVIDER = "──── earlier messages above ────"
 
 class PlainScreen:
     """For pipes: reads and prints plain lines."""
+
+    can_plot = False
 
     def __init__(self, sound=True):
         self.sound = sound
@@ -123,6 +126,8 @@ def close_list(event):
 class TerminalScreen(PlainScreen):
     """Prints above the line being typed, which own messages replace once they are sent."""
 
+    can_plot = True
+
     def __init__(self, sound=True):
         super().__init__(sound)
         self._next_bell = 0
@@ -130,7 +135,7 @@ class TerminalScreen(PlainScreen):
     def __enter__(self):
         self._session = PromptSession("> ", erase_when_done=True, completer=EmojiCompleter(),
                                       complete_while_typing=emoji_is_unfinished, key_bindings=completion_keys,
-                                      rprompt=key_hint)
+                                      rprompt=key_hint, style=Style([("bottom-toolbar", "noreverse")]))
         self._session.app.before_render += self._fit_list
         self._session.default_buffer.on_completions_changed += highlight_first
         self._patch = patch_stdout(raw=True)
@@ -142,7 +147,8 @@ class TerminalScreen(PlainScreen):
 
     def _fit_list(self, app):
         # In a shorter terminal, prompt_toolkit shows an error instead of the line.
-        self._session.reserve_space_for_menu = min(MAX_FOUND + 1, app.output.get_size().rows - 1)
+        rows = app.output.get_size().rows - (2 if self._session.bottom_toolbar else 1)
+        self._session.reserve_space_for_menu = min(MAX_FOUND + 1, rows)
 
     def lines(self):
         while True:
@@ -160,6 +166,14 @@ class TerminalScreen(PlainScreen):
             return ""
         self._next_bell = now + BELL_INTERVAL
         return "\a"
+
+    def columns(self):
+        return self._session.output.get_size().columns
+
+    def plot(self, line):
+        """Shows the line below the prompt, or nothing if it is None."""
+        self._session.bottom_toolbar = line
+        self._session.app.invalidate()
 
     def _name(self, name):
         color = COLORS[zlib.crc32(name.encode()) % len(COLORS)]

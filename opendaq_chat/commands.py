@@ -4,6 +4,7 @@ from typing import Any, Callable, NamedTuple
 from .emojis import is_emoji, replace_names
 from .history import MAX_SHOWN, History, describe_reaction
 from .messages import Reaction
+from .plot import Plot
 from .room import Room
 from .server import Server
 from .ui import PlainScreen
@@ -21,6 +22,7 @@ class App(NamedTuple):
     room: Room
     history: History
     commit: str | None
+    plot: Plot
 
 
 class Command(NamedTuple):
@@ -103,6 +105,45 @@ def connect(app, argument):
 def switch_sound(app, argument):
     app.screen.sound = not app.screen.sound
     app.screen.notice(f"sound is {'on' if app.screen.sound else 'off'}")
+
+
+@command("/share [off]", "let others plot a simulated signal")
+def share(app, argument):
+    shared = app.server.shared_signal()
+    if argument not in ("", "off"):
+        app.screen.notice("only a simulated signal can be shared, with /share, and /share off stops it")
+    elif argument and shared:
+        app.server.unshare()
+        app.screen.notice("no longer sharing")
+    elif argument:
+        app.screen.notice("you aren't sharing a signal")
+    elif shared:
+        app.screen.notice("you are already sharing a signal, /share off stops it")
+    else:
+        app.server.share()
+        app.screen.notice(f"sharing a simulated signal, others can type /plot {app.name}")
+
+
+@command("/plot <name|off>", "draw the signal that someone shares")
+def plot(app, argument):
+    if not app.screen.can_plot:
+        app.screen.notice("a plot needs a terminal to draw in")
+        return
+    if argument == "off":
+        if not app.plot.stop():
+            app.screen.notice("there is no plot")
+        return
+    found = app.room.named(argument) + [app.server] * (argument == app.name)
+    if not argument:
+        app.screen.notice("type /plot and the name of someone who shares a signal")
+    elif not found:
+        app.screen.notice(f"nobody here is called {argument}")
+    elif len(found) > 1:
+        app.screen.notice(f"{len(found)} people here are called {argument}, so it isn't clear whom you mean")
+    elif not found[0].shared_signal():
+        app.screen.notice(f"{argument} isn't sharing a signal")
+    else:
+        app.plot.start(argument, found[0])
 
 
 @command("/update", "get the newest version and restart")

@@ -5,6 +5,11 @@ from datetime import datetime
 import opendaq as daq
 
 from .messages import encode, encode_hears, encode_reaction
+from .plot import shared_signal
+
+SAMPLE_RATE = 100.0
+# Slow enough to see the wave in a plot.
+FREQUENCY = 0.3
 
 
 class Server:
@@ -36,6 +41,14 @@ class Server:
         self._instance.root_device.add_property(daq.FunctionProperty("History", returns_string, True))
         self._instance.root_device.set_property_value("History", daq.Function(lambda *args: daq.String(history.dump())))
 
+        # Otherwise peers can change my device, and even make it connect to others.
+        read_only = daq.PermissionMaskBuilder()
+        read_only.read()
+        read_only.execute()
+        permissions = daq.PermissionsBuilder()
+        permissions.assign("everyone", read_only)
+        self._instance.root_device.permission_manager.permissions = permissions.build()
+
         self._name = name
         self.serial = serial
         self._history = history
@@ -58,6 +71,22 @@ class Server:
     def stop(self):
         # Not with `remove_server`, which can deadlock in openDAQ when a peer disconnects at the same time.
         self._server.stop()
+
+    def shared_signal(self):
+        return shared_signal(self._instance.root_device)
+
+    def share(self):
+        """Adds openDAQ's simulated device, which runs in this process, for peers to read."""
+        device_type = daq.IDeviceType.cast_from(self._instance.available_device_types["daqref"])
+        config = device_type.create_default_config()
+        config.set_property_value("NumberOfChannels", 1)
+        device = self._instance.add_device("daqref://device0", config)
+        device.set_property_value("GlobalSampleRate", SAMPLE_RATE)
+        device.channels_recursive[0].set_property_value("Frequency", FREQUENCY)
+
+    def unshare(self):
+        for device in self._instance.devices:
+            self._instance.remove_device(device)
 
     def send(self, text):
         """Returns the time that the message carries."""

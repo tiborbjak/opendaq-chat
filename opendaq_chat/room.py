@@ -7,6 +7,7 @@ import opendaq as daq
 
 from .history import describe_reaction
 from .messages import Hears, Reaction, clean, clean_name, decode, parse_address
+from .plot import shared_signal
 
 log = logging.getLogger("opendaq_chat")
 
@@ -27,6 +28,8 @@ class Peer:
         self.serial = serial
         self.name = clean_name(device.name)
         self.hears_me = threading.Event()
+        self.left = False
+        self.shares = None
         self._reader = self._subscribe(outbox)
 
     @staticmethod
@@ -47,6 +50,9 @@ class Peer:
         """Returns what the peer offers of the messages so far, or None if it doesn't."""
         if self.device.has_property("History"):
             return str(daq.IFunction.cast_from(self.device.get_property_value("History"))())
+
+    def shared_signal(self):
+        return None if self.left else shared_signal(self.device)
 
     def receive(self):
         for packet in self._reader.read_all():
@@ -94,6 +100,10 @@ class Room:
     def names(self):
         return sorted(peer.name if peer.hears_me.is_set() else f"{peer.name} (can't hear you)"
                       for peer in list(self._peers.values()))
+
+    def named(self, name):
+        """Returns the peers with this name."""
+        return [peer for peer in list(self._peers.values()) if peer.name == name]
 
     def warn_if_alone(self):
         if not any(peer.hears_me.is_set() for peer in list(self._peers.values())):
@@ -228,6 +238,8 @@ class Room:
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:
             self._drop(peer)
+        elif peer.hears_me.is_set():
+            self._check_shares(peer)
 
     def _update_hears_me(self, peer, hears_me):
         if hears_me and not peer.hears_me.is_set():
@@ -239,6 +251,15 @@ class Room:
             peer.hears_me.clear()
             self._screen.notice(f"{peer.name} left")
 
+    def _check_shares(self, peer):
+        signal = peer.shared_signal()
+        if signal and not peer.shares:
+            peer.shares = clean_name(signal.name)
+            self._screen.notice(f"{peer.name} is sharing {peer.shares}, type /plot {peer.name} to see it")
+        elif peer.shares and not signal:
+            self._screen.notice(f"{peer.name} stopped sharing {peer.shares}")
+            peer.shares = None
+
     def _check_version(self, peer, version):
         if not peer.hears_me.is_set() or None in (version, self._version) or peer.serial in self._newer_peers:
             return
@@ -249,6 +270,7 @@ class Room:
 
     def _drop(self, peer):
         if self._peers.pop(peer.serial, None):
+            peer.left = True
             self._tasks.put(lambda: self._remove(peer.device))
             self._update_hears_me(peer, False)
             self._tell_hears()

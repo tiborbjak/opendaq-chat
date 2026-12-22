@@ -12,6 +12,7 @@ from .commands import RESTART, App, hint, run_command
 from .emojis import replace_names
 from .history import History
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
+from .plot import Plot
 from .room import Room, client_instance
 from .server import Server
 from .ui import open_screen
@@ -96,15 +97,17 @@ def run():
     with open_screen(args.sound) as screen:
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
                     version)
+        plot = Plot(screen)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
             screen.notice(hint())
             room.start()
-            result = chat(App(name, screen, server, room, history, commit))
+            result = chat(App(name, screen, server, room, history, commit, plot))
         except KeyboardInterrupt:
             pass
         finally:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
+            plot.stop()
             room.close()
     if result == RESTART:
         room.disconnect()

@@ -1,4 +1,5 @@
 """Runs a peer in a real terminal, next to one that uses pipes."""
+import codecs
 import os
 import re
 import struct
@@ -20,19 +21,65 @@ from opendaq_chat.ui import BELL_INTERVAL
 from test_app import PORT, ROOM, TIMEOUT, Peer
 
 
+COLUMNS = 80
+
+
+class Display:
+    """What a terminal shows after the output that the prompt is known to send."""
+
+    def __init__(self, rows):
+        self.rows = [[" "] * COLUMNS for _ in range(rows)]
+        self.y = self.x = 0
+
+    def feed(self, text):
+        for sequence, count, kind, char in re.findall(r"(\x1b\[\??(\d*)[\d;]*([A-Za-z]))|(.)", text, re.DOTALL):
+            count = int(count or 1)
+            if kind == "J":
+                self.rows[self.y][self.x:] = [" "] * (COLUMNS - self.x)
+                self.rows[self.y + 1:] = [[" "] * COLUMNS for _ in self.rows[self.y + 1:]]
+            elif kind == "K":
+                self.rows[self.y][self.x:] = [" "] * (COLUMNS - self.x)
+            elif kind in ("A", "B"):
+                self.y = min(max(self.y + (count if kind == "B" else -count), 0), len(self.rows) - 1)
+            elif kind == "C" or kind == "D" or char == "\b":
+                self.x = min(max(self.x + (count if kind == "C" else -count), 0), COLUMNS - 1)
+            elif char == "\r":
+                self.x = 0
+            elif char == "\n":
+                self._down()
+            elif char:
+                if self.x == COLUMNS:
+                    self._down()
+                    self.x = 0
+                self.rows[self.y][self.x] = char
+                self.x += 1
+
+    def _down(self):
+        if self.y == len(self.rows) - 1:
+            self.rows = [*self.rows[1:], [" "] * COLUMNS]
+        else:
+            self.y += 1
+
+    def __str__(self):
+        return "\n".join("".join(row).rstrip() for row in self.rows)
+
+
 class TerminalPeer:
-    def __init__(self, test, name, port, rows=24):
+    def __init__(self, test, name, port, rows=24, cwd=None, **env):
         logs = tempfile.TemporaryDirectory()
         test.addCleanup(logs.cleanup)
-        env = {**os.environ, "OPENDAQ_CHAT_ROOM": ROOM, "TMPDIR": logs.name, "TERM": "xterm", "PROMPT_TOOLKIT_NO_CPR": "1"}
+        env = {**os.environ, "OPENDAQ_CHAT_ROOM": ROOM, "TMPDIR": logs.name, "TERM": "xterm", **env}
         self._master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 80, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, COLUMNS, 0, 0))
         # The controlling terminal is what turns a typed Ctrl+C into a signal.
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)], env=env, stdin=slave,
-            stdout=slave, stderr=slave, start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+            [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)], env=env, cwd=cwd,
+            stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
         os.close(slave)
         self.output = ""
+        self._display, self._shown = Display(rows), ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
         test.addCleanup(self._clean_up)
@@ -40,7 +87,12 @@ class TerminalPeer:
     def _read(self):
         try:
             while data := os.read(self._master, 65536):
-                self.output += data.decode(errors="replace")
+                text = self._decoder.decode(data)
+                self.output += text
+                self._display.feed(text)
+                self._shown = str(self._display)
+                if "\x1b[6n" in text:  # the prompt draws at the bottom only once it knows where the cursor is
+                    os.write(self._master, f"\x1b[{self._display.y + 1};1R".encode())
         except OSError:  # Linux reports the closed terminal this way
             pass
 
@@ -53,11 +105,20 @@ class TerminalPeer:
     def type(self, text):
         os.write(self._master, text.encode())
 
+    def screen(self):
+        return self._shown
+
     def expect(self, pattern):
+        self._wait(pattern, lambda: self.output)
+
+    def expect_screen(self, pattern):
+        self._wait(pattern, self.screen)
+
+    def _wait(self, pattern, get):
         deadline = time.monotonic() + TIMEOUT
-        while not re.search(pattern, self.output):
+        while not re.search(pattern, get()):
             if time.monotonic() > deadline:
-                raise AssertionError(f"no {pattern!r} in {self.output!r}")
+                raise AssertionError(f"no {pattern!r} in {get()!r}")
             time.sleep(0.02)
 
     def exit_code(self):
@@ -79,6 +140,65 @@ class TerminalTest(unittest.TestCase):
         ana.type("\x04")
         self.assertEqual(ana.exit_code(), 0, ana.output)
         bob.expect(r"\* ana left")
+
+    def test_plot(self):
+        bob = Peer(self, "bob", PORT + 1)
+        ana = TerminalPeer(self, "ana", PORT)
+        bob.expect(r"\* ana joined")
+        ana.type("/plot bob\r")
+        ana.expect("bob isn't sharing a signal")
+        bob.send("/share")
+        ana.expect("bob is sharing AI0, type /plot bob to see it")
+        plot = r"bob's AI0 +[▁▂▃▄▅▆▇█]{%d,}  +-?\d\.\d\d V"
+        for _ in range(2):
+            ana.type("/plot bob\r")
+            ana.expect_screen(rf"\n> *\n+{plot % 3}")
+        ana.type("half ty")
+        ana.expect_screen(rf"\n> half ty\n+{plot % 10}")
+        bob.send("sorry to interrupt")
+        ana.expect_screen(rf"\[\d\d:\d\d\] bob: sorry to interrupt\n> half ty\n+{plot % 10}")
+        seen = set()
+        for _ in range(20):
+            seen.add(ana.screen().rpartition("\n> half ty\n")[2])
+            time.sleep(0.1)
+        self.assertGreater(len(seen), 8, seen)
+        ana.type("ped\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: half typed")
+        ana.expect_screen(rf"ana: half typed\n> *\n+{plot % 20}")
+
+        ana.type("/plot off\r")
+        ana.expect_screen(r"ana: half typed\n>\n*$")
+        ana.type("/plot bob\r")
+        ana.expect_screen(plot % 3)
+        bob.send("/share off")
+        ana.expect_screen(r"\* bob stopped sharing AI0\n(.*\n)*>\n*$")
+        ana.expect("the plot of bob's signal has ended")
+        bob.send("/share")
+        ana.expect_screen(r"stopped sharing AI0\n(.*\n)*\* bob is sharing AI0")
+        ana.type("/plot bob\r")
+        ana.expect_screen(plot % 3)
+        bob.send("/quit")
+        ana.expect_screen(r"(?s)has ended.*has ended.*\n>\n*$")
+        ana.expect_screen("bob left")
+
+    def test_emoji_list_and_plot_fit_in_a_short_terminal(self):
+        ana = TerminalPeer(self, "ana", PORT, rows=5)
+        ana.type("/share\r")
+        ana.expect("sharing a simulated signal")
+        ana.type("/plot ana\r")
+        ana.expect_screen("ana's AI0 +[▁▂▃▄▅▆▇█]{3}")
+        ana.type("go :bic")
+        ana.expect_screen(r"> go :bic.*\n.* bicycle.*\n(.*\n)*ana's AI0")
+
+    def test_quit_while_sharing_and_plotting_myself(self):
+        ana = TerminalPeer(self, "ana", PORT)
+        ana.type("/share\r")
+        ana.expect("sharing a simulated signal")
+        ana.type("/plot ana\r")
+        ana.expect_screen("ana's AI0 +[▁▂▃▄▅▆▇█]{3}")
+        ana.type("/quit\r")
+        self.assertEqual(ana.exit_code(), 0, ana.output)
+        self.assertNotIn("Traceback", ana.output)
 
     def test_a_line_divides_earlier_messages_from_new_ones(self):
         bob = Peer(self, "bob", PORT + 1)

@@ -82,10 +82,10 @@ class UpdateTest(unittest.TestCase):
         git(self.source, "commit", "-am", "new")
         git(self.source, "push", "origin", "main")
 
-    def start(self, name, port, folder, *args, **env):
+    def start(self, name, port, folder, *args, kind=Peer, **env):
         # The working directory comes first on the path, so it must not be this repository.
         path = os.pathsep.join([str(folder), str(self.folder / "fake")])
-        peer = Peer(self, name, port, *args, cwd=self.folder, PYTHONPATH=path, **GIT_ENV, **env)
+        peer = kind(self, name, port, *args, cwd=self.folder, PYTHONPATH=path, **GIT_ENV, **env)
         peer.expect(r"\* commands: .*")
         return peer
 
@@ -138,6 +138,30 @@ class UpdateTest(unittest.TestCase):
         else:
             ana.interrupt()
         self.assertEqual(ana.exit_code(), 0, ana.lines)
+        bob.send("/quit")
+        self.assertEqual(bob.exit_code(), 0, bob.lines)
+
+    @unittest.skipIf(WINDOWS, "needs a Unix terminal")
+    def test_updates_while_sharing_and_plotting(self):
+        from test_terminal import TerminalPeer
+
+        bob = self.start("bob", PORT + 1, self.clone("bob"))
+        ana = self.start("ana", PORT, self.clone("ana"), kind=TerminalPeer)
+        bob.send("/share")
+        ana.expect("bob is sharing AI0")
+        ana.type("/share\r")
+        bob.expect(r"\* ana is sharing AI0.*")
+        ana.type("/plot bob\r")
+        ana.expect_screen("bob's AI0 +[▁▂▃▄▅▆▇█]{3}")
+        self.publish()
+        ana.output = ""
+        ana.type("/update\r")
+        ana.expect(rf"(?s)updated, restarting.*you are ana, on port {PORT}.*bob is sharing AI0")
+        bob.expect(r"\* ana joined", count=2)
+        ana.type("/share off\r")
+        ana.expect("you aren't sharing a signal")
+        ana.type("/quit\r")
+        self.assertEqual(ana.exit_code(), 0, ana.output)
         bob.send("/quit")
         self.assertEqual(bob.exit_code(), 0, bob.lines)
 
