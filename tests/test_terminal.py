@@ -1,6 +1,7 @@
 """Runs a peer in a real terminal, next to one that uses pipes."""
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,11 +21,12 @@ from test_app import PORT, ROOM, TIMEOUT, Peer
 
 
 class TerminalPeer:
-    def __init__(self, test, name, port):
+    def __init__(self, test, name, port, rows=24):
         logs = tempfile.TemporaryDirectory()
         test.addCleanup(logs.cleanup)
         env = {**os.environ, "OPENDAQ_CHAT_ROOM": ROOM, "TMPDIR": logs.name, "TERM": "xterm", "PROMPT_TOOLKIT_NO_CPR": "1"}
         self._master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 80, 0, 0))
         # The controlling terminal is what turns a typed Ctrl+C into a signal.
         self._process = subprocess.Popen(
             [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)], env=env, stdin=slave,
@@ -111,6 +113,21 @@ class TerminalTest(unittest.TestCase):
         ana.type("\r")
         bob.expect(r"\[\d\d:\d\d\] ana: not :fir")
         self.assertEqual(sum("ana: " in line for line in bob.lines), 3, bob.lines)
+
+    def test_list_fits_a_short_terminal(self):
+        for port, rows in enumerate((10, 4, 2, 1), PORT):
+            with self.subTest(rows=rows):
+                ana = TerminalPeer(self, "ana", port, rows)
+                ana.expect("commands:")
+                ana.type("nice :muscl")
+                ana.expect("nice :muscl.*Tab picks, Enter")
+                if rows > 2:
+                    ana.expect("💪 muscle")
+                ana.type("\t!\r")
+                ana.expect(r"\[\d\d:\d\d\] \x1b\[\d+mana\x1b\[0m: nice 💪!")
+                self.assertNotIn("too small", ana.output)
+                ana.type("\x04")
+                self.assertEqual(ana.exit_code(), 0, ana.output)
 
     def test_lines_with_colons_need_one_enter(self):
         ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)

@@ -131,7 +131,8 @@ class TerminalScreen(PlainScreen):
     def __enter__(self):
         self._session = PromptSession("> ", erase_when_done=True, completer=EmojiCompleter(),
                                       complete_while_typing=emoji_is_unfinished, key_bindings=completion_keys,
-                                      reserve_space_for_menu=MAX_FOUND + 1, rprompt=key_hint)
+                                      rprompt=key_hint)
+        self._session.app.before_render += self._fit_list
         self._session.default_buffer.on_completions_changed += highlight_first
         self._patch = patch_stdout(raw=True)
         self._patch.__enter__()
@@ -139,6 +140,10 @@ class TerminalScreen(PlainScreen):
 
     def __exit__(self, *error):
         self._patch.__exit__(*error)
+
+    def _fit_list(self, app):
+        # In a shorter terminal, prompt_toolkit shows an error instead of the line.
+        self._session.reserve_space_for_menu = min(MAX_FOUND + 1, app.output.get_size().rows - 1)
 
     def lines(self):
         while True:
