@@ -18,6 +18,11 @@ pathlib.Path(__file__).with_name("pip.txt").write_text(" ".join(sys.argv[1:]))
 sys.stdin.read()  # hangs unless it is closed
 sys.exit(os.environ.get("FAKE_PIP_ERROR") or None)
 """
+# Makes `emoji` look missing until the fake pip has installed it.
+HIDE_EMOJI = """import os, pathlib, sys
+if not pathlib.Path(__file__).with_name("installed").exists():
+    sys.modules["emoji"] = None
+"""
 NEW_COMMAND = """
 
 @command("/new", "only in the new version")
@@ -194,6 +199,24 @@ class UpdateTest(unittest.TestCase):
                     ana.expect(r"\* you are ana, .*", count=2)
                     ana.send("/quit")
                     self.assertEqual(ana.exit_code(), 0, ana.lines)
+
+    def test_missing_package(self):
+        clone = self.clone("ana")
+        ana = self.start("ana", PORT, clone, "--no-discovery")
+        fake = self.folder / "fake"
+        (fake / "sitecustomize.py").write_text(HIDE_EMOJI)
+        self.publish()
+        ana.send("/update")
+        ana.expect(r"\* updated, but the new version doesn't start, see the log\. This one keeps running")
+        self.expect_still_running(ana)
+
+        path = os.pathsep.join([str(clone), str(fake)])
+        ana = Peer(self, "ana", PORT, "--no-discovery", cwd=self.folder, PYTHONPATH=path)
+        ana.expect(r"opendaq-chat: the Python package emoji is missing, run this and start the app again: "
+                   + re.escape(f"{sys.executable} -m pip install -e {clone}"))
+        self.assertEqual((ana.exit_code(), len(ana.lines)), (1, 1), ana.lines)
+        (fake / "installed").touch()
+        self.expect_still_running(self.start("ana", PORT, clone, "--no-discovery"))
 
     def test_failed_pull_keeps_the_app_running(self):
         def change(clone):

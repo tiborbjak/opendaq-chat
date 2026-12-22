@@ -1,10 +1,15 @@
 """Finds emoji by their names. The data loads on first use, so it doesn't slow down the start."""
 import re
 from functools import lru_cache
+from importlib.util import find_spec
 
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.document import Document
 from prompt_toolkit.utils import get_cwidth
+
+# If it is missing, the app must not start.
+if find_spec("emoji") is None:
+    raise ModuleNotFoundError("No module named 'emoji'", name="emoji")
 
 MAX_FOUND = 10
 

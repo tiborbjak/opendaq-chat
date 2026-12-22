@@ -5,13 +5,12 @@ import re
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
+from .install import ADVICE, CLONE, COMMAND
 from .messages import clean
 
 log = logging.getLogger("opendaq_chat")
 
-CLONE = Path(__file__).resolve().parents[1]
 GIT_TIMEOUT = 60
 PIP_TIMEOUT = 600
 IMPORT_TIMEOUT = 60
@@ -93,14 +92,12 @@ def reason(output):
 
 
 def install():
-    command = [sys.executable, "-m", "pip", "install", "-e", str(CLONE)]
     try:
-        failed = run_quietly(*command, timeout=PIP_TIMEOUT)[0]
+        failed = run_quietly(*COMMAND, timeout=PIP_TIMEOUT)[0]
     except subprocess.TimeoutExpired:
         failed = True
     if failed:
-        raise UpdateFailed("updated, but could not install it. Quit, run this and start the app again: "
-                           + subprocess.list2cmdline(command))
+        raise UpdateFailed(f"updated, but could not install it. Quit, {ADVICE}")
 
 
 def check_import():
