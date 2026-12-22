@@ -261,6 +261,7 @@ class AppTest(unittest.TestCase):
         bob.expect(r"\* ana reacted ❤️ to an earlier message")
         for peer in (ana, bob):
             self.assertEqual(sum("reacted" in line for line in peer.lines), 4, peer.lines)
+            self.assertNotIn("\a", "".join(peer.lines))
 
         self.quit(bob)
         ana.expect(r"\* bob left")

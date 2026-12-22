@@ -65,6 +65,8 @@ def run():
     parser.add_argument("--name", required=True, help="the name others see")
     parser.add_argument("--port", type=int, help=f"port to serve on (default: the first free one from {DEFAULT_PORT} up)")
     parser.add_argument("--no-discovery", action="store_true", help="only connect with /connect, and stay unlisted")
+    parser.add_argument("--sound", action=argparse.BooleanOptionalAction, default=True,
+                        help="ring the terminal's bell when a message arrives (default: on)")
     args = parser.parse_args()
     if args.port is not None and not 0 < args.port < 65536:
         parser.error("--port must be from 1 to 65535")
@@ -85,7 +87,7 @@ def run():
         sys.exit(f"opendaq-chat: can't serve on {where}: {clean(str(error))}")
     commit, version = current_version()
     result = None
-    with open_screen() as screen:
+    with open_screen(args.sound) as screen:
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
                     version)
         try:
@@ -101,5 +103,9 @@ def run():
     if result == RESTART:
         room.disconnect()
         server.stop()
-        return restart(sys.argv[1:] + ([] if args.port else ["--port", str(server.port)]))
+        arguments = sys.argv[1:] + ([] if args.port else ["--port", str(server.port)])
+        if screen.sound != args.sound:
+            # The last one counts.
+            arguments.append("--sound" if screen.sound else "--no-sound")
+        return restart(arguments)
     return 0

@@ -221,7 +221,7 @@ class Room:
                 self._check_version(peer, message.version)
             elif isinstance(message, Reaction):
                 entry = self._history.find(message.serial, message.time)
-                self._screen.notice(describe_reaction(peer.name, message.emoji, entry))
+                self._screen.reaction(describe_reaction(peer.name, message.emoji, entry))
             elif self._history.add(peer.serial, peer.name, *message):
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:

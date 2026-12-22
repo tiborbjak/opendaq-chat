@@ -93,6 +93,12 @@ def connect(app, argument):
         app.screen.notice(str(error))
 
 
+@command("/sound", "switch the sound for new messages off or on")
+def switch_sound(app, argument):
+    app.screen.sound = not app.screen.sound
+    app.screen.notice(f"sound is {'on' if app.screen.sound else 'off'}")
+
+
 @command("/update", "get the newest version and restart")
 def update_app(app, argument):
     app.screen.notice("looking for an update")

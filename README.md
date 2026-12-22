@@ -42,6 +42,7 @@ Nobody can check what is passed on: a peer can make up earlier messages, also in
 | `/who` | list who is here |
 | `/history [n]` | show the last n messages, 20 by default |
 | `/react <emoji> [n]` | react to the last message from someone else, or to the n-th last, such as `/react :tada: 2` |
+| `/sound` | switch the sound for messages and reactions from others off or on |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
 | `/update` | get the newest version from the repository you cloned and restart |
 | `/help` | explain the commands |
@@ -51,10 +52,13 @@ Nobody can check what is passed on: a peer can make up earlier messages, also in
 |---|---|
 | `--port N` | serve on this port; by default the first free one from 7420 up |
 | `--no-discovery` | don't look for peers and don't be found |
+| `--no-sound` | start with the sound off |
 
 A peer joins once you hear each other.
 A connection only carries messages one way, from the peer you connect to, so without discovery both sides have to `/connect` to each other.
 Until they do, the one who connected sees the other's messages, and `/who` marks the other with "can't hear you".
+
+The sound is your terminal's bell, at most once every 2 seconds. Some terminals mute it or flash instead.
 
 The first line the app prints names its log file.
 When a peer has a newer version, the app says so. `/update` never touches your own changes: if they are in the way, it says so and does nothing.

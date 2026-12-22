@@ -15,6 +15,7 @@ import fcntl
 import pty
 import termios
 
+from opendaq_chat.ui import BELL_INTERVAL
 from test_app import PORT, ROOM, TIMEOUT, Peer
 
 
@@ -126,6 +127,20 @@ class TerminalTest(unittest.TestCase):
                 time.sleep(0.02)
             ana.type("\r")
             bob.expect(r"\[\d\d:\d\d\] ana: " + re.escape(line))
+
+    def test_received_messages_and_reactions_ring(self):
+        ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        ana.expect("bob joined")
+        bob.expect(r"\* ana joined")
+        ana.type("mine\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: mine")
+        self.assertNotIn("\a", ana.output)
+        bob.send("hi")
+        ana.expect(r"\a\[\d\d:\d\d\] \x1b\[\d+mbob\x1b\[0m: hi")
+        time.sleep(BELL_INTERVAL)
+        bob.send("/react 👍")
+        ana.expect(r'\a\x1b\[2m\* bob reacted 👍 to ana: "mine"')
+        self.assertEqual(ana.output.count("\a"), 2)
 
     def test_ctrl_c(self):
         for delay in (0.3, 0.6, 1, 2):
