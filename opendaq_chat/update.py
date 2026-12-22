@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from .install import ADVICE, CLONE, COMMAND
-from .messages import clean
+from .text import clean
 
 log = logging.getLogger("opendaq_chat")
 

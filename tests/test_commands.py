@@ -5,7 +5,7 @@ from unittest import mock
 
 from opendaq_chat.cli import handle_line, restart_arguments
 from opendaq_chat.commands import COMMANDS, LEAVE, command, hint
-from opendaq_chat.history import MAX_EMOJI, History
+from opendaq_chat.core.history import MAX_EMOJI, History
 
 
 class CommandsTest(unittest.TestCase):

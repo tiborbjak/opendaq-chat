@@ -8,7 +8,7 @@ import threading
 
 import opendaq as daq
 
-from opendaq_chat.room import client_instance
+from opendaq_chat.core.room import client_instance
 
 log_file, log_path = tempfile.mkstemp(suffix=".log")
 os.close(log_file)

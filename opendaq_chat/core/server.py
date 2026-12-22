@@ -6,7 +6,7 @@ from datetime import datetime
 import opendaq as daq
 
 from .messages import add_number, encode, encode_hears, encode_reaction
-from .plot import shared_signal
+from .signals import shared_signal
 
 SAMPLE_RATE = 100.0
 # Slow enough to see the wave in a plot.

@@ -1,24 +1,19 @@
-"""Text on the wire and on the terminal. Everything a peer sends is untrusted."""
+"""What peers send each other. All of it is untrusted."""
 import json
 import re
 import time
-import unicodedata
 from datetime import datetime
 from typing import NamedTuple
 
-from .emojis import is_emoji
+from ..emojis import is_emoji
+from ..text import clean, clean_name
 
 DEFAULT_PORT = 7420
 MAX_MESSAGE_BYTES = 64 * 1024
-MAX_NAME_LENGTH = 32
 MAX_VERSION = 1_000_000
 MAX_SERIAL_LENGTH = 64
 MAX_CLOCK_DIFFERENCE = 24 * 60 * 60
 MALFORMED = (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError)
-
-# These reorder the text around them on the terminal.
-BIDI_CONTROLS = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
-UNSAFE_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 
 ADDRESS = re.compile(r"(?P<host>\[[0-9a-fA-F:.]+(%[\w.-]+)?\]|[\w.-]+)(:(?P<port>\d{1,5}))?")
 
@@ -55,16 +50,6 @@ class Delivery(NamedTuple):
     name: str
     message: bytes | None = None
     history: str | None = None
-
-
-def clean(text):
-    """Returns the text on one line and without characters that could control the terminal."""
-    text = re.sub(r"[\t\r\n]+", " ", text)
-    return "".join("\ufffd" if unicodedata.category(c) in UNSAFE_CATEGORIES or c in BIDI_CONTROLS else c for c in text)
-
-
-def clean_name(name):
-    return clean(name)[:MAX_NAME_LENGTH].strip() or "anonymous"
 
 
 def encode(text, time):

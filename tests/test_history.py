@@ -3,8 +3,9 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.history import MAX_BYTES, MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History, describe_reaction
-from opendaq_chat.messages import MAX_CLOCK_DIFFERENCE, Reaction
+from opendaq_chat.core.history import (MAX_BYTES, MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History,
+                                       describe_reaction)
+from opendaq_chat.core.messages import MAX_CLOCK_DIFFERENCE, Reaction
 
 NOW = time.time()
 

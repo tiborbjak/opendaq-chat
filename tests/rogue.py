@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import opendaq as daq
 
 from opendaq_chat.cli import room_id
-from opendaq_chat.server import Server
+from opendaq_chat.core.server import Server
 
 log_file, log_path = tempfile.mkstemp(suffix=".log")
 os.close(log_file)

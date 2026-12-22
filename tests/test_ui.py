@@ -7,7 +7,7 @@ from unittest import mock
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.output import DummyOutput
 
-from opendaq_chat.history import Entry
+from opendaq_chat.core.history import Entry
 from opendaq_chat.ui import BELL_INTERVAL, Line, PlainScreen, TerminalScreen, rows_taken
 
 NOW = datetime.now()

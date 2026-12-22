@@ -6,7 +6,6 @@ import sys
 import threading
 import zlib
 from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
-from datetime import date, datetime
 from time import monotonic
 from typing import NamedTuple
 from unicodedata import east_asian_width
@@ -18,8 +17,8 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.renderer import HeightIsUnknownError
 from prompt_toolkit.styles import Style
 
-from .emojis import MAX_FOUND, UNFINISHED, EmojiCompleter
-from .messages import clean
+from .completion import MAX_FOUND, UNFINISHED, EmojiCompleter
+from .text import clean, past_text
 
 try:
     import termios
@@ -68,13 +67,6 @@ def quiet_terminal():
         yield
     finally:
         termios.tcsetattr(sys.stdin, termios.TCSADRAIN, before)
-
-
-def past_text(entry, name):
-    """Returns an earlier message as shown, with this for its author and without the reactions."""
-    time = datetime.fromtimestamp(entry.time)
-    day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
-    return f"[{day}{time:%H:%M}] {name}: {entry.text}"
 
 
 class PlainScreen:

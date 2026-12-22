@@ -4,9 +4,8 @@ import threading
 from collections import deque
 from time import sleep
 
-from .history import shorten
-from .messages import clean, fits
-from .ui import past_text
+from ..text import clean, past_text, shorten
+from .messages import fits
 
 log = logging.getLogger("opendaq_chat")
 

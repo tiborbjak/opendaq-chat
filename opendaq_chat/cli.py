@@ -9,15 +9,16 @@ import uuid
 import opendaq as daq
 
 from .commands import RESTART, App, hint, run_command
+from .core.history import History, message_key
+from .core.messages import DEFAULT_PORT, fits
+from .core.room import Room, client_instance
+from .core.server import Server
+from .core.view import View
 from .emojis import replace_names
-from .history import History, message_key
-from .messages import DEFAULT_PORT, clean, clean_name, fits
 from .plot import Plot
-from .room import Room, client_instance
-from .server import Server
+from .text import clean, clean_name
 from .ui import open_screen
 from .update import current_version, restart
-from .view import View
 
 PORTS_TO_TRY = 20
 

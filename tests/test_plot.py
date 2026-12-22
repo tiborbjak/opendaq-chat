@@ -6,7 +6,8 @@ import opendaq as daq
 from prompt_toolkit.utils import get_cwidth
 
 from opendaq_chat.commands import COMMANDS
-from opendaq_chat.plot import last_sample, plot_line, sparkline
+from opendaq_chat.core.signals import last_sample
+from opendaq_chat.plot import plot_line, sparkline
 
 NAN, INF = math.nan, math.inf
 

@@ -3,8 +3,9 @@ import json
 import threading
 from dataclasses import dataclass, field, replace
 
-from .emojis import is_emoji, padded
-from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, clean_name, is_serial, read_text
+from ..emojis import is_emoji, padded
+from ..text import clean_name, shorten
+from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, is_serial, read_text
 
 MAX_ENTRIES = 200
 MAX_BYTES = 256 * 1024
@@ -31,10 +32,6 @@ class Entry:
     def counts(self):
         """The reactions as shown after the message."""
         return "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in self.reactions.items())
-
-
-def shorten(text, length):
-    return text if len(text) <= length else text[:length - 1] + "…"
 
 
 def message_key(serial, sent, text):

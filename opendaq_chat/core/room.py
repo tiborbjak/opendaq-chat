@@ -7,10 +7,11 @@ from time import monotonic
 
 import opendaq as daq
 
+from ..text import clean, clean_name
 from .history import describe_reaction, message_key
-from .messages import (Delivery, Hears, Reaction, clean, clean_name, decode, decode_delivery, encode_delivery,
-                       encode_hears, parse_address, read_number)
-from .plot import shared_signal
+from .messages import (Delivery, Hears, Reaction, decode, decode_delivery, encode_delivery, encode_hears,
+                       parse_address, read_number)
+from .signals import shared_signal
 
 log = logging.getLogger("opendaq_chat")
 

@@ -3,8 +3,8 @@ import sys
 import threading
 from datetime import datetime
 
-from opendaq_chat.history import History, describe_reaction, message_key
-from opendaq_chat.messages import Reaction
+from opendaq_chat.core.history import History, describe_reaction, message_key
+from opendaq_chat.core.messages import Reaction
 from opendaq_chat.ui import open_screen
 
 START = datetime.now().replace(hour=13, minute=40, second=0, microsecond=0)

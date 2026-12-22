@@ -4,8 +4,8 @@ from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from opendaq_chat.messages import Hears
-from opendaq_chat.room import Peer, Room
+from opendaq_chat.core.messages import Hears
+from opendaq_chat.core.room import Peer, Room
 
 
 class Unreadable:
@@ -99,14 +99,14 @@ class UnreachableTest(unittest.TestCase):
 
     def test_a_peer_that_delivers_is_not_noticed_and_tried_rarely(self):
         self.room._peers["1"] = Peer("1", "ana")
-        with patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0):
+        with patch("opendaq_chat.core.room.TIME_BEFORE_NOTICE", 0):
             self.scan(5, device("opendaq-chat", "1", "peer"))
             self.room._peers["1"].connect_at = 0
             self.scan(5, device("opendaq-chat", "1", "peer"))
         self.assertEqual(self.notices, [])
         self.assertEqual(self.instance.added, ["peer"])
 
-    @patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0)
+    @patch("opendaq_chat.core.room.TIME_BEFORE_NOTICE", 0)
     def test_noticed_once_per_address_after_repeated_failures(self):
         with self.assertLogs("opendaq_chat") as logs:
             self.scan(2, device("opendaq-chat", "1", "peer"))
@@ -119,7 +119,7 @@ class UnreachableTest(unittest.TestCase):
         self.assertEqual(len(logs.output), 2)
         self.assertEqual(len(self.instance.added), 12)
 
-    @patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0)
+    @patch("opendaq_chat.core.room.TIME_BEFORE_NOTICE", 0)
     def test_noticed_again_after_it_connected(self):
         peer = device("opendaq-chat", "1", "peer")
         with self.assertLogs("opendaq_chat"):

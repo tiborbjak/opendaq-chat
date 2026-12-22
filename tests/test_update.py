@@ -39,7 +39,7 @@ def state(app, argument):
 """
 # Like the installed script, it doesn't look for modules in the current folder.
 LAUNCHER = f"""import sys
-from opendaq_chat import messages
+from opendaq_chat.core import messages
 messages.DEFAULT_PORT = {PORT}
 from opendaq_chat.__main__ import main
 sys.exit(main())

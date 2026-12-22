@@ -4,7 +4,8 @@ import unittest
 
 from prompt_toolkit.document import Document
 
-from opendaq_chat.emojis import MAX_FOUND, EmojiCompleter, padded, replace_names, search
+from opendaq_chat.completion import MAX_FOUND, EmojiCompleter, search
+from opendaq_chat.emojis import padded, replace_names
 
 
 class EmojisTest(unittest.TestCase):

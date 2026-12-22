@@ -3,9 +3,10 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.messages import (MAX_CLOCK_DIFFERENCE, Delivery, Hears, Reaction, add_number, clean, clean_name,
-                                   decode, decode_delivery, encode, encode_delivery, encode_hears, encode_reaction,
-                                   parse_address, read_number)
+from opendaq_chat.core.messages import (MAX_CLOCK_DIFFERENCE, Delivery, Hears, Reaction, add_number, decode,
+                                        decode_delivery, encode, encode_delivery, encode_hears, encode_reaction,
+                                        parse_address, read_number)
+from opendaq_chat.text import clean, clean_name
 
 
 class MessagesTest(unittest.TestCase):

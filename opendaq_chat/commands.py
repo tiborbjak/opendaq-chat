@@ -1,12 +1,12 @@
 """The commands that start with a slash. To add one, write a function here and put `@command` on it."""
 from typing import Any, Callable, NamedTuple
 
+from .core.history import MAX_SHOWN, History, describe_reaction
+from .core.messages import Reaction
+from .core.room import Room
+from .core.server import Server
 from .emojis import is_emoji, replace_names
-from .history import MAX_SHOWN, History, describe_reaction
-from .messages import Reaction
 from .plot import Plot
-from .room import Room
-from .server import Server
 from .ui import PlainScreen
 from .update import UpdateFailed, update
 

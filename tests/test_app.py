@@ -14,7 +14,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from opendaq_chat.messages import MAX_MESSAGE_BYTES
+from opendaq_chat.core.messages import MAX_MESSAGE_BYTES
 
 ROOM = f"test-{uuid.uuid4().hex}"
 WINDOWS = sys.platform == "win32"
