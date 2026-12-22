@@ -65,15 +65,16 @@ class Display:
 
 
 class TerminalPeer:
-    def __init__(self, test, name, port, rows=24, cwd=None, **env):
+    def __init__(self, test, name, port, rows=24, cwd=None, command=None, **env):
         logs = tempfile.TemporaryDirectory()
         test.addCleanup(logs.cleanup)
         env = {**os.environ, "OPENDAQ_CHAT_ROOM": ROOM, "TMPDIR": logs.name, "TERM": "xterm", **env}
         self._master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, COLUMNS, 0, 0))
         # The controlling terminal is what turns a typed Ctrl+C into a signal.
+        command = command or [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)]
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)], env=env, cwd=cwd,
+            command, env=env, cwd=cwd,
             stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
             preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
         os.close(slave)
@@ -205,7 +206,7 @@ class TerminalTest(unittest.TestCase):
         bob.send("early")
         bob.expect(r"\* nobody has joined yet.*")
         ana = TerminalPeer(self, "ana", PORT)
-        ana.expect(r"\[\d\d:\d\d\] \x1b\[\d+mbob\x1b\[0m: early\r?\n[^\n]*──── earlier messages above ────")
+        ana.expect(r"\[\d\d:\d\d\] \x1b\[\d+mbob\x1b\[0m: early\r*\n[^\n]*──── earlier messages above ────")
 
     def test_completes_emoji(self):
         ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
@@ -240,7 +241,7 @@ class TerminalTest(unittest.TestCase):
                 ana = TerminalPeer(self, "ana", port, rows)
                 ana.expect("commands:")
                 ana.type("nice :muscl")
-                ana.expect("nice :muscl.*Tab picks, Enter")
+                ana.expect("(?s)nice :muscl.*Tab picks, Enter")
                 if rows > 2:
                     ana.expect("💪 muscle")
                 ana.type("\t!\r")
@@ -277,7 +278,7 @@ class TerminalTest(unittest.TestCase):
         ana.expect(r"\a\[\d\d:\d\d\] \x1b\[\d+mbob\x1b\[0m: hi")
         time.sleep(BELL_INTERVAL)
         bob.send("/react 👍")
-        ana.expect(r'\a\x1b\[2m\* bob reacted 👍 to ana: "mine"')
+        ana.expect(r"\a\[\d\d:\d\d\] \x1b\[\d+mana\x1b\[0m: mine  👍 1")
         self.assertEqual(ana.output.count("\a"), 2)
 
     def test_ctrl_c(self):

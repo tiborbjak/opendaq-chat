@@ -89,7 +89,7 @@ def react(app, argument):
         app.screen.notice("that message can't take more reactions")
         return
     app.server.send_reaction(reaction)
-    app.screen.notice(describe_reaction(app.name, reaction, entry))
+    app.screen.reaction(describe_reaction(app.name, reaction, entry), entry, rings=False)
     app.room.warn_if_alone()
 
 

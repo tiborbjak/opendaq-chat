@@ -12,7 +12,9 @@ class CommandsTest(unittest.TestCase):
     def setUp(self):
         self.notices = []
         self.sent = []
-        self.app = SimpleNamespace(name="ana", screen=SimpleNamespace(notice=self.notices.append), history=History(),
+        screen = SimpleNamespace(notice=self.notices.append,
+                                 reaction=lambda text, entry, rings: self.notices.append(text))
+        self.app = SimpleNamespace(name="ana", screen=screen, history=History(),
                                    server=SimpleNamespace(serial="me", send_reaction=self.sent.append),
                                    room=SimpleNamespace(warn_if_alone=lambda: None))
 

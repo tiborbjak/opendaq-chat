@@ -5,7 +5,7 @@ import threading
 
 import opendaq as daq
 
-from .history import describe_reaction
+from .history import describe_reaction, message_key
 from .messages import Hears, Reaction, clean, clean_name, decode, parse_address
 from .plot import shared_signal
 
@@ -232,10 +232,10 @@ class Room:
             elif isinstance(message, Reaction):
                 entry, changed = self._history.react(peer.serial, message)
                 if changed or entry is None:
-                    show = self._screen.notice if message.removed else self._screen.reaction
-                    show(describe_reaction(peer.name, message, entry))
+                    self._screen.reaction(describe_reaction(peer.name, message, entry), entry,
+                                          rings=not message.removed)
             elif self._history.add(peer.serial, peer.name, *message):
-                self._screen.message(message.time, peer.name, message.text)
+                self._screen.message(message.time, peer.name, message.text, message_key(peer.serial, *message))
         if not connected:
             self._drop(peer)
         elif peer.hears_me.is_set():

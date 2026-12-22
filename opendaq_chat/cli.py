@@ -10,7 +10,7 @@ import opendaq as daq
 
 from .commands import RESTART, App, hint, run_command
 from .emojis import replace_names
-from .history import History
+from .history import History, message_key
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .plot import Plot
 from .room import Room, client_instance
@@ -46,7 +46,8 @@ def handle_line(app, line):
     if len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
         app.screen.notice("message too long, not sent")
     elif line:
-        app.screen.own_message(app.server.send(line), app.name, line)
+        sent = app.server.send(line)
+        app.screen.own_message(sent, app.name, line, message_key(app.server.serial, sent, line))
         app.room.warn_if_alone()
 
 
@@ -94,7 +95,7 @@ def run():
         sys.exit(f"opendaq-chat: can't serve on {where}: {clean(str(error))}")
     commit, version = current_version()
     result = None
-    with open_screen(args.sound) as screen:
+    with open_screen(args.sound, history.counts) as screen:
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
                     version)
         plot = Plot(screen)

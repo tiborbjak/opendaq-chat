@@ -33,6 +33,14 @@ class Entry:
         return "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in self.reactions.items())
 
 
+def message_key(serial, sent, text):
+    """Returns the key of the entry for this message, or None if its time is so absurd that it can't have one."""
+    try:
+        return serial, sent.timestamp(), text
+    except MALFORMED:
+        return None
+
+
 def make_entry(serial, name, sent, text):
     """Raises one of MALFORMED if the message can't be in the history."""
     check_author(serial, sent)
@@ -134,6 +142,11 @@ class History:
     def last(self, count):
         with self._lock:
             return list(self._entries.values())[-count:]
+
+    def counts(self, key, default=""):
+        """Returns the reactions to the message with this key as they are now, or the default if it isn't here."""
+        with self._lock:
+            return self._entries[key].counts if key in self._entries else default
 
     def not_from(self, serial):
         """Returns those that were fetched by time, and then the live ones as they arrived, whatever their clocks say."""

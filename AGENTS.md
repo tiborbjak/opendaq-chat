@@ -135,6 +135,8 @@ Tell them:
 - Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
 - A reaction names its message by the author's serial and time, and each receiver quotes its own copy. Taking it back is a message of its own (`took_back`), not a second reaction.
+- Only `TerminalScreen` writes to the terminal, and it remembers its last lines to change a message in place. It must know for certain which rows they take; otherwise it prints a separate line.
+- `tests/test_inline.py` checks what GNU screen shows, and is skipped where `screen` isn't installed.
 - **To add a command**, write a function in `commands.py` and put `@command(usage, help)` on it. The start-up hint and `/help` pick it up; add it to the table in `README.md` too.
 - **Never run `/update` against the real origin from a test.** `tests/test_update.py` uses a local one and a fake pip.
 - A peer's version is the number of commits in its clone, sent along with `hears`.
