@@ -252,7 +252,12 @@ class Room:
             self._screen.notice(f"{peer.name} left")
 
     def _check_shares(self, peer):
-        signal = peer.shared_signal()
+        try:
+            signal = peer.shared_signal()
+        except Exception:
+            # The shared device can go away while it is looked at.
+            log.warning("could not see what %r shares", peer.name, exc_info=True)
+            return
         if signal and not peer.shares:
             peer.shares = clean_name(signal.name)
             self._screen.notice(f"{peer.name} is sharing {peer.shares}, type /plot {peer.name} to see it")

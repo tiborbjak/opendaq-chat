@@ -1,6 +1,7 @@
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from opendaq_chat.room import Room
 
@@ -57,6 +58,19 @@ class SharingTest(unittest.TestCase):
             room._check_shares(peer)
         self.assertEqual(notices, ["ana is sharing \ufffd[2JAI0, type /plot ana to see it",
                                    "ana stopped sharing \ufffd[2JAI0"])
+
+
+    def test_a_device_removed_while_looking_does_not_drop_the_peer(self):
+        notices = []
+        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None)
+        peer = SimpleNamespace(name="ana", shares="AI0", hears_me=threading.Event(), connected=lambda: True,
+                               receive=lambda: [], shared_signal=Mock(side_effect=[RuntimeError, None]))
+        peer.hears_me.set()
+        with self.assertLogs("opendaq_chat"):
+            room._poll_peer(peer)
+        self.assertEqual(notices, [])
+        room._poll_peer(peer)
+        self.assertEqual(notices, ["ana stopped sharing AI0"])
 
 
 class VersionTest(unittest.TestCase):
