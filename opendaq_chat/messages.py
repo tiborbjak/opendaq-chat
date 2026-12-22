@@ -1,0 +1,53 @@
+"""Text on the wire and on the terminal. Everything a peer sends is untrusted."""
+import json
+import re
+import unicodedata
+from datetime import datetime
+
+DEFAULT_PORT = 7420
+MAX_MESSAGE_BYTES = 64 * 1024
+MAX_NAME_LENGTH = 32
+
+# These reorder the text around them on the terminal.
+BIDI_CONTROLS = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+UNSAFE_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
+
+ADDRESS = re.compile(r"(?P<host>\[[0-9a-fA-F:.]+(%[\w.-]+)?\]|[\w.-]+)(:(?P<port>\d{1,5}))?")
+
+
+def clean(text):
+    """Returns the text on one line and without characters that could control the terminal."""
+    text = re.sub(r"[\t\r\n]+", " ", text)
+    return "".join("\ufffd" if unicodedata.category(c) in UNSAFE_CATEGORIES or c in BIDI_CONTROLS else c for c in text)
+
+
+def clean_name(name):
+    return clean(name)[:MAX_NAME_LENGTH].strip() or "anonymous"
+
+
+def encode(text, time):
+    return json.dumps({"time": time, "text": text}, ensure_ascii=False).encode("utf-8", "replace")
+
+
+def decode(data):
+    """Returns the local time and the printable text of a message. Raises ValueError if it is malformed."""
+    if len(data) > MAX_MESSAGE_BYTES:
+        raise ValueError("message too long")
+    try:
+        message = json.loads(data.decode())
+        text = message["text"]
+        time = datetime.fromtimestamp(message["time"])
+    except (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError) as error:
+        raise ValueError(f"malformed message: {type(error).__name__}") from None
+    if not isinstance(text, str):
+        raise ValueError("text is not a string")
+    return time, clean(text)
+
+
+def parse_address(address):
+    """Returns `host:port` for `host[:port]`, where an IPv6 host is in brackets. Raises ValueError."""
+    match = ADDRESS.fullmatch(address)
+    port = int(match["port"] or DEFAULT_PORT) if match else 0
+    if not 0 < port < 65536:
+        raise ValueError(f"not a valid address: {address}")
+    return f"{match['host']}:{port}"
