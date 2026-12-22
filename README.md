@@ -30,7 +30,7 @@ The candidate isn't on PyPI, so install it from a local wheel file first.
 
 Type a line to send it to everyone in the room.
 
-For an emoji, type `:` and part of its name, such as `:bic` for 💪. Enter or Tab picks the marked one, the arrow keys mark another and Esc closes the list.
+For an emoji, type `:` and part of its name, such as `:bic` for 💪. Tab picks the marked one, the arrow keys mark another and Esc closes the list. Enter sends the line as it is, unless you have moved the mark: then it picks, too.
 A complete name like `:tada:` also turns into its emoji when you send the line.
 
 When you join, you see up to 20 of the messages from before you came.

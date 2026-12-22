@@ -94,20 +94,15 @@ class TerminalTest(unittest.TestCase):
         ana.expect("flexed_biceps")
         ana.type(down * 3 + "\r now\r")
         bob.expect(r"\[\d\d:\d\d\] ana: go 💪 now")
-        for key in "\r\t":
-            ana.type(":muscl")
-            ana.expect("💪 muscle")
-            ana.output = ""
-            ana.type(key)
-            ana.expect("💪")
-            ana.type("!\r")
-        bob.expect(r"\[\d\d:\d\d\] ana: 💪!", count=2)
+        ana.type(":muscl")
+        ana.expect("💪 muscle")
+        ana.type("\t!\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: 💪!")
         bob.send("morning")
         ana.expect("morning")
         ana.type("/react :partyi")
         ana.expect("🥳 partying_face")
-        ana.type("\r")
-        ana.type("\r")
+        ana.type("\t\r")
         bob.expect(r'\* ana reacted 🥳 to bob: "morning"')
         ana.type("not :fir")
         ana.expect("🔥 fire")
@@ -115,7 +110,7 @@ class TerminalTest(unittest.TestCase):
         time.sleep(1)
         ana.type("\r")
         bob.expect(r"\[\d\d:\d\d\] ana: not :fir")
-        self.assertEqual(sum("ana: " in line for line in bob.lines), 4, bob.lines)
+        self.assertEqual(sum("ana: " in line for line in bob.lines), 3, bob.lines)
 
     def test_lines_with_colons_need_one_enter(self):
         ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
@@ -126,6 +121,12 @@ class TerminalTest(unittest.TestCase):
                 ana.type(key)
                 time.sleep(0.02)
             ana.type("\r")
+            bob.expect(r"\[\d\d:\d\d\] ana: " + re.escape(line))
+        for line, keys in (("yes :no", ""), (":ls", ""), ("sizes :small, :big", ""), ("above the first :lol", "\x1b[A")):
+            ana.output = ""
+            ana.type(line)
+            ana.expect("Tab picks, Enter")
+            ana.type(keys + "\r")
             bob.expect(r"\[\d\d:\d\d\] ana: " + re.escape(line))
 
     def test_received_messages_and_reactions_ring(self):

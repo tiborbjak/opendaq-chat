@@ -87,8 +87,21 @@ def emoji_is_unfinished():
     return bool(UNFINISHED.search(get_app().current_buffer.document.text_before_cursor))
 
 
+@Condition
+def mark_was_moved():
+    """Moving the mark puts its emoji into the line."""
+    buffer = get_app().current_buffer
+    return completion_is_selected() and buffer.document != buffer.complete_state.original_document
+
+
+def key_hint():
+    if not has_completions():
+        return ""
+    return "Tab or Enter picks" if mark_was_moved() else "Tab picks, Enter sends"
+
+
 def highlight_first(buffer):
-    """Shows what Enter picks. The typed line only changes once it is picked."""
+    """Shows what Tab picks. The typed line only changes once it is picked."""
     if buffer.complete_state:
         buffer.complete_state.go_to_index(0)
 
@@ -96,7 +109,7 @@ def highlight_first(buffer):
 completion_keys = KeyBindings()
 
 
-@completion_keys.add("enter", filter=completion_is_selected)
+@completion_keys.add("enter", filter=mark_was_moved)
 @completion_keys.add("tab", filter=completion_is_selected)
 def pick(event):
     buffer = event.current_buffer
@@ -118,7 +131,7 @@ class TerminalScreen(PlainScreen):
     def __enter__(self):
         self._session = PromptSession("> ", erase_when_done=True, completer=EmojiCompleter(),
                                       complete_while_typing=emoji_is_unfinished, key_bindings=completion_keys,
-                                      reserve_space_for_menu=MAX_FOUND + 1)
+                                      reserve_space_for_menu=MAX_FOUND + 1, rprompt=key_hint)
         self._session.default_buffer.on_completions_changed += highlight_first
         self._patch = patch_stdout(raw=True)
         self._patch.__enter__()
