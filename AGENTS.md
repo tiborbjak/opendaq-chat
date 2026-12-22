@@ -117,6 +117,7 @@ Tell them:
 - **`import opendaq` fails on Windows with `DLL load failed`:** the Microsoft Visual C++ Redistributable (x64) is probably missing or too old. Ask, then install the current one: `winget install Microsoft.VCRedist.2015+.x64`.
 - **The others don't show up:** both sides need the same version of the app and the same network, not a guest network or a VPN. On Windows, check that the firewall allows this `.venv`'s Python on the current network type; macOS may ask for access to the local network. Multicast (mDNS, UDP port 5353) is often blocked. Then **both** sides run `/connect <the other's address>`, because one connection carries messages one way only.
 - **`/connect` fails too:** a firewall is probably blocking the TCP port in the app's first line, 7420 by default.
+- **The app freezes for about 10 seconds while someone joins:** a known openDAQ bug, when two peers fetch each other's history at the same moment. It recovers by itself.
 - **Anything else:** the first line the app prints names its log file. These lines in it are harmless: module version, branch or commit "mismatches", `Address already in use` when the app then moves on to the next port, and `Connection refused` when somebody leaves.
 
 # Changing the code
