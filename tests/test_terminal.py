@@ -77,6 +77,13 @@ class TerminalTest(unittest.TestCase):
         self.assertEqual(ana.exit_code(), 0, ana.output)
         bob.expect(r"\* ana left")
 
+    def test_earlier_messages_are_dimmed(self):
+        bob = Peer(self, "bob", PORT + 1)
+        bob.send("early")
+        bob.expect(r"\* nobody has joined yet.*")
+        ana = TerminalPeer(self, "ana", PORT)
+        ana.expect(r"\x1b\[2m\[\d\d:\d\d\] bob: early\x1b\[0m")
+
     def test_ctrl_c(self):
         for delay in (0.3, 0.6, 1, 2):
             with self.subTest(delay=delay):

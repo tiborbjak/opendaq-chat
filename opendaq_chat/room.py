@@ -5,7 +5,7 @@ import threading
 
 import opendaq as daq
 
-from .messages import Hears, clean_name, decode, parse_address
+from .messages import Hears, clean, clean_name, decode, parse_address
 
 log = logging.getLogger("opendaq_chat")
 
@@ -42,6 +42,11 @@ class Peer:
         statuses = self.device.connection_status_container.statuses
         return all(status.name == "Connected" for status in statuses.values())
 
+    def history(self):
+        """Returns what the peer offers of the messages so far, or None if it doesn't."""
+        if self.device.has_property("History"):
+            return str(daq.IFunction.cast_from(self.device.get_property_value("History"))())
+
     def receive(self):
         for packet in self._reader.read_all():
             if daq.IDataPacket.can_cast_from(packet):
@@ -56,13 +61,14 @@ def client_instance(log_sink):
 
 
 class Room:
-    """Runs two threads: one adds and removes devices, which can block, the other receives messages.
+    """Runs three threads: one adds and removes devices, one receives messages and one
+    fetches what was said before. The first and the last can block.
 
     A connection only carries messages one way, so peers tell each other who they hear.
     A peer has joined once both directions work.
     """
 
-    def __init__(self, instance, room, serial, screen, send_hears, discovery, version=None):
+    def __init__(self, instance, room, serial, screen, send_hears, discovery, history, version=None):
         self._instance = instance
         self._room = room
         self._serial = serial
@@ -70,11 +76,14 @@ class Room:
         self._send_hears = send_hears
         self._hears_lock = threading.Lock()
         self._discovery = discovery
+        self._history = history
         self._version = self._newest_version = version
         self._peers = {}
         self._tasks = queue.Queue()
+        self._to_fetch = queue.Queue()
         self._closing = threading.Event()
-        self._threads = [threading.Thread(target=target, daemon=True) for target in (self._manage, self._poll)]
+        self._threads = [threading.Thread(target=target, daemon=True)
+                         for target in (self._manage, self._poll, self._fetch_histories)]
 
     def start(self):
         for thread in self._threads:
@@ -95,6 +104,7 @@ class Room:
     def close(self):
         self._closing.set()
         self._tasks.put(lambda: None)
+        self._to_fetch.put(None)
         for thread in filter(threading.Thread.is_alive, self._threads):
             thread.join(CLOSE_TIMEOUT)
 
@@ -162,7 +172,17 @@ class Room:
             raise
         self._peers[serial] = peer
         self._tell_hears()
+        self._to_fetch.put(peer)
         return peer
+
+    def _fetch_histories(self):
+        while (peer := self._to_fetch.get()) and not self._closing.is_set():
+            try:
+                data = peer.history()
+                if data is not None:
+                    self._screen.history(self._history.merge(data))
+            except Exception as error:
+                log.warning("no history from %r: %s", peer.name, clean(str(error)))
 
     def _tell_hears(self):
         # Locked as a whole, so an older list can't follow a newer one.
@@ -196,7 +216,7 @@ class Room:
             if isinstance(message, Hears):
                 self._update_hears_me(peer, self._serial in message.serials)
                 self._check_version(peer, message.version)
-            else:
+            elif self._history.add(peer.serial, peer.name, *message):
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:
             self._drop(peer)

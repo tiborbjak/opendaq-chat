@@ -5,11 +5,11 @@ import signal
 import sys
 import tempfile
 import uuid
-from datetime import datetime
 
 import opendaq as daq
 
 from .commands import RESTART, App, hint, run_command
+from .history import History
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .room import Room, client_instance
 from .server import Server
@@ -43,8 +43,7 @@ def handle_line(app, line):
     if len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
         app.screen.notice("message too long, not sent")
     elif line:
-        app.server.send(line)
-        app.screen.own_message(datetime.now(), app.name, line)
+        app.screen.own_message(app.server.send(line), app.name, line)
         if not app.room.has_listeners():
             app.screen.notice("nobody has joined yet, so this may not have reached anyone")
 
@@ -75,9 +74,10 @@ def run():
     serial = uuid.uuid4().hex
     discovery = not args.no_discovery
     ports = [args.port] if args.port else range(DEFAULT_PORT, DEFAULT_PORT + PORTS_TO_TRY)
+    history = History()
     log_path, log_sink = open_log()
     try:
-        server = Server(name, serial, room_id(), ports, discovery, log_sink)
+        server = Server(name, serial, room_id(), ports, discovery, history, log_sink)
     except RuntimeError as error:
         log.exception("could not start the server")
         where = f"port {args.port}" if args.port else f"any port from {ports[0]} to {ports[-1]}"
@@ -85,12 +85,13 @@ def run():
     commit, version = current_version()
     result = None
     with open_screen() as screen:
-        room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, version)
+        room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
+                    version)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
             screen.notice(hint())
             room.start()
-            result = chat(App(name, screen, server, room, commit))
+            result = chat(App(name, screen, server, room, history, commit))
         except KeyboardInterrupt:
             pass
         finally:

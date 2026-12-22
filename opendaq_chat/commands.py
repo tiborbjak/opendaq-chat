@@ -1,6 +1,7 @@
 """The commands that start with a slash. To add one, write a function here and put `@command` on it."""
 from typing import Any, Callable, NamedTuple
 
+from .history import MAX_SHOWN, History
 from .room import Room
 from .server import Server
 from .ui import PlainScreen
@@ -16,6 +17,7 @@ class App(NamedTuple):
     screen: PlainScreen
     server: Server
     room: Room
+    history: History
     commit: str | None
 
 
@@ -47,6 +49,16 @@ def hint():
 @command("/who", "list who is here")
 def who(app, argument):
     app.screen.notice("here: " + ", ".join([f"{app.name} (you)", *app.room.names()]))
+
+
+@command("/history [n]", f"show the last n messages, {MAX_SHOWN} by default")
+def show_history(app, argument):
+    if argument and not (argument.isdecimal() and len(argument) < 10 and int(argument)):
+        app.screen.notice(f"not a number of messages: {argument}")
+    elif entries := app.history.last(int(argument or MAX_SHOWN)):
+        app.screen.history(entries)
+    else:
+        app.screen.notice("nothing has been said yet")
 
 
 @command("/connect <host[:port]>", "connect to a peer that discovery doesn't find")

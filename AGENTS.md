@@ -106,8 +106,8 @@ Ask what name they want, and give them the command with the **full path**, so it
 Tell them:
 - Everyone on the same local network who runs it is in the same room.
 - To try it alone, open a second terminal and use another name. **On Windows, also give the second one `--port 7421`**, because openDAQ doesn't notice there that the first one already uses the port.
-- `* ana joined` appears a few seconds after ana starts. Messages sent before that don't reach her.
-- **Anyone on the network can join, read everything and pick any name.** Nothing is encrypted.
+- `* ana joined` appears a few seconds after ana starts. She also sees up to 20 of the messages sent before that.
+- **Anyone on the network can join, read everything, also what was said before they came, and pick any name.** Nothing is encrypted.
 - `/who` lists who is here and `/quit` leaves.
 - `/update` gets the newest version and restarts the app. It needs this folder to be a git clone.
 - If they move the folder, `.venv` has to be made again.
@@ -129,6 +129,7 @@ Tell them:
 - Each app runs two openDAQ instances, one that serves my `outbox` and one that connects to the peers. With one instance, peers would see each other nested in my device tree.
 - On Windows, openDAQ can serve on a port that is already taken, so the app can't move on to the next one there. The two tests for that are skipped.
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
+- Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
 - **To add a command**, write a function in `commands.py` and put `@command(usage, help)` on it. The start-up hint and `/help` pick it up; add it to the table in `README.md` too.
 - **Never run `/update` against the real origin from a test.** `tests/test_update.py` uses a local one and a fake pip.

@@ -1,4 +1,5 @@
 """Runs real peers as processes. They share a random room, so they stay apart from others on the network."""
+import json
 import os
 import re
 import signal
@@ -141,6 +142,56 @@ class AppTest(unittest.TestCase):
         bob.expect(r"\[\d\d:\d\d\] ana: welcome back")
         self.quit(ana, bob)
 
+    def test_late_joiner_sees_what_was_said(self):
+        ana, bob, cyn = (Peer(self, name, PORT + i) for i, name in enumerate(["ana", "bob", "cyn"]))
+        for peer in (ana, bob, cyn):
+            peer.expect(r"\* \w+ joined", count=2)
+        said = [f"{name}: {text}" for name, text in (("cyn", "one"), ("ana", "two"), ("cyn", "three"), ("bob", "four"))]
+        for peer, line in zip((cyn, ana, cyn, bob), said):
+            peer.send(line.partition(": ")[2])
+            for other in {ana, bob, cyn} - {peer}:
+                other.expect(rf"\[\d\d:\d\d\] {line}")
+        self.quit(cyn)
+        ana.expect(r"\* cyn left")
+        bob.expect(r"\* cyn left")
+
+        dee = Peer(self, "dee", PORT + 3)
+        dee.expect(r"\* \w+ joined", count=2)
+        ana.expect(r"\* dee joined")
+        ana.send("five")
+        dee.expect(r"\[\d\d:\d\d\] ana: five")
+        self.quit(ana)
+        dee.expect(r"\* ana left")
+
+        ana = Peer(self, "ana", PORT)
+        ana.expect(r"\* \w+ joined", count=2)
+        ana.expect(r"\[\d\d:\d\d\] ana: five")
+        for peer in (ana, dee):
+            self.assertEqual([line[8:] for line in peer.lines if line.startswith("[")], [*said, "ana: five"])
+
+        commands = (("/history 2", ["bob: four", "ana: five"]), ("/history", [*said, "ana: five"]))
+        for count, (command, expected) in enumerate(commands, 1):
+            before = len(bob.lines)
+            bob.send(command)
+            bob.send("/who")
+            bob.expect(r"\* here: .*", count=count)
+            self.assertEqual([line[8:] for line in bob.lines[before:-1]], expected)
+        self.quit(ana, bob, dee)
+
+    def test_peer_without_history_joins(self):
+        old = Process(self, str(Path(__file__).with_name("old_peer.py")), "--name", "old", "--port", str(PORT))
+        old.expect(r"\* commands: .*")
+        old.send("said before ana came")
+        old.expect(r"\* nobody has joined yet.*")
+        ana = Peer(self, "ana", PORT + 1)
+        ana.expect(r"\* old joined")
+        old.expect(r"\* ana joined")
+        for peer, name, other in ((ana, "ana", old), (old, "old", ana)):
+            peer.send("hi")
+            other.expect(rf"\[\d\d:\d\d\] {name}: hi")
+        self.assertFalse([line for line in ana.lines if "said before" in line], ana.lines)
+        self.quit(ana, old)
+
     def test_connect_without_discovery(self):
         ana = Peer(self, "ana", PORT, "--no-discovery")
         bob = Peer(self, "bob", PORT + 1, "--no-discovery")
@@ -177,15 +228,25 @@ class AppTest(unittest.TestCase):
         self.quit(ana, bob, stranger)
 
     def test_malformed_data_is_not_shown(self):
+        entry = {"serial": "1", "name": "\x1b[1meve", "time": 0, "text": "old\x07"}
+        history = json.dumps([5, {**entry, "text": 5}, entry, {**entry, "time": 1e11}])
         ana = Peer(self, "ana", PORT, "--no-discovery")
-        rogue = Process(self, str(Path(__file__).with_name("rogue.py")), str(PORT + 1))
+        rogue = Process(self, str(Path(__file__).with_name("rogue.py")), str(PORT + 1), history)
+        broken = Process(self, str(Path(__file__).with_name("rogue.py")), str(PORT + 2), "[" * 100000)
         rogue.expect("ready")
+        broken.expect("ready")
         ana.send(f"/connect 127.0.0.1:{PORT + 1}")
         ana.expect(r"\* connected to mal\ufffd\[31m lory, who can't hear you until .*")
         for data in (b"\xff\x00junk", b"{}", b'{"hears": [5]}', b'{"time": 0, "text": "\\u001b[2Jdone"}'):
             rogue.send(data.hex())
         ana.expect(r"\[\d\d:\d\d\] mal\ufffd\[31m lory: \ufffd\[2Jdone")
-        self.assertEqual(sum("lory:" in line for line in ana.lines), 1, ana.lines)
+        ana.expect(r"\[\d+-\d\d-\d\d \d\d:\d\d\] \ufffd\[1meve: old\ufffd")
+        self.assertEqual(sum("lory:" in line or "eve:" in line for line in ana.lines), 2, ana.lines)
+
+        ana.send(f"/connect 127.0.0.1:{PORT + 2}")
+        ana.expect(r"\* connected to mal.*", count=2)
+        broken.send(b'{"time": 0, "text": "still heard"}'.hex())
+        ana.expect(r".* lory: still heard")
         self.quit(ana)
 
     def test_exits_cleanly(self):

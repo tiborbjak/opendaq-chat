@@ -40,7 +40,7 @@ class ScanTest(unittest.TestCase):
             device("opendaq-chat", "6", "new peer"),
             device("opendaq-chat", "7", "another new peer"),
         )
-        room = Room(instance, "opendaq-chat", "mine", None, None, discovery=True)
+        room = Room(instance, "opendaq-chat", "mine", None, None, discovery=True, history=None)
         room._peers["known"] = None
         with self.assertLogs("opendaq_chat"):
             room._scan()
@@ -50,7 +50,7 @@ class ScanTest(unittest.TestCase):
 class VersionTest(unittest.TestCase):
     def notices(self, mine, *versions):
         notices = []
-        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, mine)
+        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None, mine)
         for i, version in enumerate(versions):
             peer = SimpleNamespace(name=f"peer{i}", hears_me=threading.Event())
             room._check_version(peer, version)

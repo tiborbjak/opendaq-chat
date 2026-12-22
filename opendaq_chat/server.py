@@ -1,6 +1,6 @@
-"""The side of the app that peers connect to: a device with an `outbox` signal."""
+"""The side of the app that peers connect to: a device with an `outbox` signal and a `History` function."""
 import threading
-import time
+from datetime import datetime
 
 import opendaq as daq
 
@@ -8,7 +8,7 @@ from .messages import encode, encode_hears
 
 
 class Server:
-    def __init__(self, name, serial, room, ports, discovery, log_sink):
+    def __init__(self, name, serial, room, ports, discovery, history, log_sink):
         """Serves on the first of the ports that is free. Raises the error of the last one if none is."""
         info = daq.DeviceInfoConfig(name, "")
         info.manufacturer = room
@@ -32,6 +32,13 @@ class Server:
         self._outbox = daq.SignalWithDescriptor(self._instance.context, self._descriptor, signals, "outbox", None)
         signals.add_item(self._outbox)
 
+        returns_string = daq.CallableInfo(None, daq.CoreType.ctString, False)
+        self._instance.root_device.add_property(daq.FunctionProperty("History", returns_string, True))
+        self._instance.root_device.set_property_value("History", daq.Function(lambda *args: daq.String(history.dump())))
+
+        self._name = name
+        self._serial = serial
+        self._history = history
         self._send_lock = threading.Lock()
         self.port, self._server = self._serve(ports)
         if discovery:
@@ -53,7 +60,12 @@ class Server:
         self._server.stop()
 
     def send(self, text):
-        self.send_bytes(encode(text, time.time()))
+        """Returns the time that the message carries."""
+        now = datetime.now()
+        # Kept before it is sent, so a peer that connects in between doesn't miss it.
+        self._history.add(self._serial, self._name, now, text)
+        self.send_bytes(encode(text, now.timestamp()))
+        return now
 
     def send_hears(self, serials, version):
         self.send_bytes(encode_hears(serials, version))

@@ -9,6 +9,7 @@ DEFAULT_PORT = 7420
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_NAME_LENGTH = 32
 MAX_VERSION = 1_000_000
+MALFORMED = (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError)
 
 # These reorder the text around them on the terminal.
 BIDI_CONTROLS = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -50,6 +51,14 @@ def encode_hears(serials, version=None):
     return json.dumps(message).encode()
 
 
+def read_text(message):
+    """Returns the printable Text in parsed JSON. Raises one of MALFORMED if there is none."""
+    text = message["text"]
+    if not isinstance(text, str):
+        raise TypeError
+    return Text(datetime.fromtimestamp(message["time"]), clean(text))
+
+
 def decode(data):
     """Returns a Text, whose text is printable, or a Hears. Raises ValueError if the message is malformed."""
     if len(data) > MAX_MESSAGE_BYTES:
@@ -65,13 +74,9 @@ def decode(data):
             if version is not None and (type(version) is not int or not 0 < version <= MAX_VERSION):
                 raise ValueError
             return Hears(serials, version)
-        text = message["text"]
-        time = datetime.fromtimestamp(message["time"])
-    except (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError) as error:
+        return read_text(message)
+    except MALFORMED as error:
         raise ValueError(f"malformed message: {type(error).__name__}") from None
-    if not isinstance(text, str):
-        raise ValueError("text is not a string")
-    return Text(time, clean(text))
 
 
 def parse_address(address):

@@ -5,6 +5,7 @@ There is no server: everyone on the local network who runs it is in the same roo
 Each peer is an openDAQ device, and its messages are the samples of a streamed signal.
 
 **Anyone on the network can join, read everything and pick any name.** Nothing is encrypted.
+That includes what was said before they came.
 
 ## Install
 
@@ -27,11 +28,16 @@ The candidate isn't on PyPI, so install it from a local wheel file first.
 .venv/bin/opendaq-chat --name ana
 ```
 
-Type a line to send it to everyone who is in the room at that moment.
+Type a line to send it to everyone in the room.
+
+When you join, you see up to 20 of the messages from before you came.
+Each app keeps the last 200 messages in memory and passes them on to newcomers, so they are gone once everybody has left.
+Nobody can check what is passed on: a peer can make up earlier messages, also in someone else's name.
 
 | Command | |
 |---|---|
 | `/who` | list who is here |
+| `/history [n]` | show the last n messages, 20 by default |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
 | `/update` | get the newest version from the repository you cloned and restart |
 | `/help` | explain the commands |

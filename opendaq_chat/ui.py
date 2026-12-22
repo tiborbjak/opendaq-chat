@@ -3,6 +3,7 @@ import logging
 import sys
 import threading
 import zlib
+from datetime import date, datetime
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
@@ -35,6 +36,15 @@ class PlainScreen:
 
     def own_message(self, time, name, text):
         pass
+
+    def history(self, entries):
+        if entries:
+            self._print("\n".join(map(self._past, entries)))
+
+    def _past(self, entry):
+        time = datetime.fromtimestamp(entry.time)
+        day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
+        return f"[{day}{time:%H:%M}] {entry.name}: {entry.text}"
 
     def _print(self, line):
         """Never raises, so a closed terminal can't stop the threads that call it."""
@@ -72,6 +82,9 @@ class TerminalScreen(PlainScreen):
         super().message(time, f"\x1b[{color}m{name}\x1b[0m", text)
 
     own_message = message
+
+    def _past(self, entry):
+        return f"\x1b[2m{super()._past(entry)}\x1b[0m"
 
 
 def open_screen():
