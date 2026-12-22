@@ -16,10 +16,19 @@ POLL_INTERVAL = 0.05
 SUBSCRIBE_TIMEOUT = 5
 HEARS_TIMEOUT = 1
 CLOSE_TIMEOUT = 5
+# A peer that has just started or quit can fail once or twice.
+FAILURES_BEFORE_NOTICE = 3
+MAX_ADDRESS_LENGTH = 64
 
 
 class NotAPeer(Exception):
     """The device must not be in the room."""
+
+
+def address_of(info):
+    """Returns the printable address and port that a discovered device serves on."""
+    capability = next(each for each in info.server_capabilities if each.protocol_id == "OpenDAQNativeConfiguration")
+    return clean(capability.address_info[0].address)[:MAX_ADDRESS_LENGTH], capability.port
 
 
 class Peer:
@@ -87,6 +96,8 @@ class Room:
         self._version = self._newest_version = version
         self._newer_peers = set()
         self._peers = {}
+        # How often connecting to a discovered peer has failed, by its address and port.
+        self._failures = {}
         self._tasks = queue.Queue()
         self._to_fetch = queue.Queue()
         self._closing = threading.Event()
@@ -150,9 +161,27 @@ class Room:
                     continue
                 serial = info.serial_number
                 if serial and serial != self._serial and serial not in self._peers:
-                    self._add(info.connection_string)
+                    self._add_discovered(info)
             except Exception:
                 log.exception("skipped a discovered device")
+
+    def _add_discovered(self, info):
+        address = address_of(info)
+        try:
+            self._add(info.connection_string)
+        except RuntimeError as error:
+            self._count_failure(address, error)
+        else:
+            self._failures.pop(address, None)
+
+    def _count_failure(self, address, error):
+        count = self._failures[address] = self._failures.get(address, 0) + 1
+        if count > FAILURES_BEFORE_NOTICE:
+            return
+        host, port = address
+        log.warning("could not connect to the peer at %s port %s: %s", host, port, clean(str(error)))
+        if count == FAILURES_BEFORE_NOTICE:
+            self._screen.notice(f"found a peer at {host} but can't connect, a firewall there may be blocking port {port}")
 
     def _connect(self, address):
         try:

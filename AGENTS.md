@@ -116,9 +116,26 @@ Tell them:
 
 - **`import opendaq` fails on Windows with `DLL load failed`:** the Microsoft Visual C++ Redistributable (x64) is probably missing or too old. Ask, then install the current one: `winget install Microsoft.VCRedist.2015+.x64`.
 - **The others don't show up:** both sides need the same version of the app and the same network, not a guest network or a VPN. On Windows, check that the firewall allows this `.venv`'s Python on the current network type; macOS may ask for access to the local network. Multicast (mDNS, UDP port 5353) is often blocked. Then **both** sides run `/connect <the other's address>`, because one connection carries messages one way only.
-- **`/connect` fails too:** a firewall is probably blocking the TCP port in the app's first line, 7420 by default.
+- **`/connect` fails too, or the app says that it found a peer but can't connect:** a firewall on the other computer is probably blocking the TCP port in its app's first line, 7420 by default. See below for Windows.
 - **The app freezes for about 10 seconds while someone joins:** a known openDAQ bug, when two peers fetch each other's history at the same moment. It recovers by itself.
 - **Anything else:** the first line the app prints names its log file. These lines in it are harmless: module version, branch or commit "mismatches", `Address already in use` when the app then moves on to the next port, and `Connection refused` when somebody leaves.
+
+### Windows Firewall blocks the port
+
+Do this only for the computer that can't be reached. **On a managed computer, IT decides**, so send the user there instead.
+
+1. From the other computer, while the app runs on this one: `Test-NetConnection <address> -Port 7420`. `TcpTestSucceeded : False` means that it is blocked.
+2. Look for block rules for this Python. Cancelling Windows' question about the network leaves some, and they win over any allow rule. The base Python is the one to look for, not the one in `.venv`:
+   ```powershell
+   $python = .venv\Scripts\python -c "import sys; print(sys._base_executable)"
+   Get-NetFirewallApplicationFilter -Program $python | Get-NetFirewallRule | Where-Object { $_.Action -eq "Block" -and $_.Direction -eq "Inbound" }
+   ```
+   If the user agrees, remove them in an elevated PowerShell by adding `| Remove-NetFirewallRule` to the last line.
+3. Tell the user that **the chat has no login and no encryption, so anyone who can reach the port can join**. If they still want it, they run this in an elevated PowerShell, with the port from the app's first line:
+   ```powershell
+   New-NetFirewallRule -DisplayName "opendaq-chat" -Direction Inbound -Protocol TCP -LocalPort 7420 -RemoteAddress LocalSubnet -Action Allow
+   ```
+   This takes it back: `Remove-NetFirewallRule -DisplayName "opendaq-chat"`.
 
 # Changing the code
 
@@ -127,6 +144,7 @@ Tell them:
 - Peers may only read my device and call its functions. The permissions in `server.py` also keep them from making it connect to other devices.
 - `/plot` finds a shared signal in the peer's device tree, not through a message, so it also works for someone who joins later.
 - **Tests and experiments always use a random `OPENDAQ_CHAT_ROOM`**, so they stay out of the real room.
+- **The app never changes a firewall.**
 - **Everything a peer sends is untrusted.** Validate it, and clean it before it reaches the terminal or the log.
 - **3.50 allows only one thread at a time to send on a signal**, so all sending goes through the lock in `server.py`.
 - Each app runs two openDAQ instances, one that serves my `outbox` and one that connects to the peers. With one instance, peers would see each other nested in my device tree.

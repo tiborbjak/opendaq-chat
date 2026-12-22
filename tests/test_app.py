@@ -237,6 +237,17 @@ class AppTest(unittest.TestCase):
         self.assertFalse([line for line in bob.lines if "can't hear" in line], bob.lines)
         self.quit(ana, bob, stranger)
 
+    def test_unreachable_peer_is_noticed_once(self):
+        blocked = Process(self, str(Path(__file__).with_name("unreachable.py")), str(PORT + 1))
+        blocked.expect("ready")
+        ana = Peer(self, "ana", PORT)
+        ana.expect(rf"\* found a peer at \S+ but can't connect, a firewall there may be blocking port {PORT + 1}")
+        bob = Peer(self, "bob", PORT + 2)
+        ana.expect(r"\* bob joined")
+        bob.expect(r"\* found a peer at .*")
+        self.assertEqual(sum("found a peer" in line for line in ana.lines), 1, ana.lines)
+        self.quit(ana, bob)
+
     def test_reactions(self):
         ana, bob, cyn = (Peer(self, name, PORT + i, "--no-discovery") for i, name in enumerate(["ana", "bob", "cyn"]))
         for peer in (ana, bob, cyn):

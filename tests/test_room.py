@@ -22,8 +22,11 @@ class FakeInstance:
         raise RuntimeError("unreachable")
 
 
-def device(manufacturer, serial, connection_string):
-    return SimpleNamespace(manufacturer=manufacturer, serial_number=serial, connection_string=connection_string)
+def device(manufacturer, serial, connection_string, address="10.0.0.1", port=7420):
+    capability = SimpleNamespace(protocol_id="OpenDAQNativeConfiguration", port=port,
+                                 address_info=[SimpleNamespace(address=address)])
+    return SimpleNamespace(manufacturer=manufacturer, serial_number=serial, connection_string=connection_string,
+                           server_capabilities=[capability])
 
 
 class ScanTest(unittest.TestCase):
@@ -71,6 +74,40 @@ class SharingTest(unittest.TestCase):
         self.assertEqual(notices, [])
         room._poll_peer(peer)
         self.assertEqual(notices, ["ana stopped sharing AI0"])
+
+
+class UnreachableTest(unittest.TestCase):
+    def setUp(self):
+        self.notices = []
+        self.instance = FakeInstance()
+        self.room = Room(self.instance, "opendaq-chat", "mine", SimpleNamespace(notice=self.notices.append), None,
+                         discovery=True, history=None)
+
+    def scan(self, times, *devices):
+        self.instance.available_devices = devices
+        for _ in range(times):
+            self.room._scan()
+
+    def test_noticed_once_per_address_after_repeated_failures(self):
+        with self.assertLogs("opendaq_chat") as logs:
+            self.scan(2, device("opendaq-chat", "1", "peer"))
+            self.assertEqual(self.notices, [])
+            self.scan(5, device("opendaq-chat", "2", "restarted"),
+                      device("opendaq-chat", "3", "other", "\x1b[2J" + "1" * 100, 7421))
+        text = "found a peer at {} but can't connect, a firewall there may be blocking port {}"
+        self.assertEqual(self.notices, [text.format("10.0.0.1", 7420), text.format("\ufffd[2J" + "1" * 60, 7421)])
+        self.assertEqual(len(logs.output), 6)
+        self.assertEqual(len(self.instance.added), 12)
+
+    def test_noticed_again_after_it_connected(self):
+        peer = device("opendaq-chat", "1", "peer")
+        with self.assertLogs("opendaq_chat"):
+            self.scan(3, peer)
+            self.room._add = lambda connection_string: None
+            self.scan(1, peer)
+            del self.room._add
+            self.scan(3, peer)
+        self.assertEqual(len(self.notices), 2)
 
 
 class VersionTest(unittest.TestCase):
