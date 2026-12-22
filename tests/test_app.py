@@ -21,12 +21,12 @@ PORT = int(os.environ.get("OPENDAQ_CHAT_TEST_PORT", 7430))
 
 
 class Process:
-    def __init__(self, test, *args, room=ROOM):
+    def __init__(self, test, *args, room=ROOM, cwd=None, **env):
         logs = tempfile.TemporaryDirectory()
         test.addCleanup(logs.cleanup)
-        env = {**os.environ, "OPENDAQ_CHAT_ROOM": room, "TMPDIR": logs.name, "PYTHONUTF8": "1"}
-        self._process = subprocess.Popen([sys.executable, *args], env=env, encoding="utf-8", stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        env = {**os.environ, "OPENDAQ_CHAT_ROOM": room, "TMPDIR": logs.name, "PYTHONUTF8": "1", **env}
+        self._process = subprocess.Popen([sys.executable, *args], env=env, cwd=cwd, encoding="utf-8",
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self._changed = threading.Condition()
         self.lines = []
         self._reader = threading.Thread(target=self._read, daemon=True)

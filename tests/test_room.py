@@ -1,3 +1,4 @@
+import threading
 import unittest
 from types import SimpleNamespace
 
@@ -44,3 +45,20 @@ class ScanTest(unittest.TestCase):
         with self.assertLogs("opendaq_chat"):
             room._scan()
         self.assertEqual(instance.added, ["new peer", "another new peer"])
+
+
+class VersionTest(unittest.TestCase):
+    def notices(self, mine, *versions):
+        notices = []
+        room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, mine)
+        for i, version in enumerate(versions):
+            peer = SimpleNamespace(name=f"peer{i}", hears_me=threading.Event())
+            room._check_version(peer, version)
+            peer.hears_me.set()
+            for _ in range(2):
+                room._check_version(peer, version)
+        return [notice.split()[0] for notice in notices]
+
+    def test_each_newer_version_is_noticed_once(self):
+        self.assertEqual(self.notices(5, 4, 5, None, 7, 6, 7, 8), ["peer3", "peer6"])
+        self.assertEqual(self.notices(None, 7), [])

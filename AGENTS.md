@@ -109,6 +109,7 @@ Tell them:
 - `* ana joined` appears a few seconds after ana starts. Messages sent before that don't reach her.
 - **Anyone on the network can join, read everything and pick any name.** Nothing is encrypted.
 - `/who` lists who is here and `/quit` leaves.
+- `/update` gets the newest version and restarts the app. It needs this folder to be a git clone.
 - If they move the folder, `.venv` has to be made again.
 
 ## If something goes wrong
@@ -130,6 +131,9 @@ Tell them:
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
 - **To add a command**, write a function in `commands.py` and put `@command(usage, help)` on it. The start-up hint and `/help` pick it up; add it to the table in `README.md` too.
+- **Never run `/update` against the real origin from a test.** `tests/test_update.py` uses a local one and a fake pip.
+- A peer's version is the number of commits in its clone, sent along with `hears`.
+- On Windows, `/update` runs the new app as a child process, because there is no real exec. Nobody has tried that yet.
 - Keep it small. Comments only say what the code can't.
 - Commit messages are one line, without agent attribution. Never push.
 

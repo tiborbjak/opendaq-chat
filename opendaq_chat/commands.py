@@ -4,8 +4,10 @@ from typing import Any, Callable, NamedTuple
 from .room import Room
 from .server import Server
 from .ui import PlainScreen
+from .update import UpdateFailed, update
 
 LEAVE = "leave"
+RESTART = "restart"
 COMMANDS = {}
 
 
@@ -14,6 +16,7 @@ class App(NamedTuple):
     screen: PlainScreen
     server: Server
     room: Room
+    commit: str | None
 
 
 class Command(NamedTuple):
@@ -23,7 +26,7 @@ class Command(NamedTuple):
 
 
 def command(usage, help):
-    """Registers a function that gets the app and the text after the command. It can return LEAVE to end the app."""
+    """Registers a function that gets the app and the text after the command. It can return LEAVE or RESTART."""
     def register(handler):
         COMMANDS[usage.split()[0]] = Command(usage, help, handler)
         return handler
@@ -51,6 +54,18 @@ def connect(app, argument):
     try:
         app.room.connect(argument)
     except ValueError as error:
+        app.screen.notice(str(error))
+
+
+@command("/update", "get the newest version and restart")
+def update_app(app, argument):
+    app.screen.notice("looking for an update")
+    try:
+        if update(app.commit):
+            app.screen.notice("updated, restarting")
+            return RESTART
+        app.screen.notice("already up to date")
+    except UpdateFailed as error:
         app.screen.notice(str(error))
 
 

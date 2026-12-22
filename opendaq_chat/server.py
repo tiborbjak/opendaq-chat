@@ -33,9 +33,9 @@ class Server:
         signals.add_item(self._outbox)
 
         self._send_lock = threading.Lock()
-        self.port, server = self._serve(ports)
+        self.port, self._server = self._serve(ports)
         if discovery:
-            server.enable_discovery()
+            self._server.enable_discovery()
 
     def _serve(self, ports):
         server_type = daq.IServerType.cast_from(self._instance.available_server_types["OpenDAQNativeStreaming"])
@@ -48,11 +48,15 @@ class Server:
                 if port == ports[-1]:
                     raise
 
+    def stop(self):
+        # Not with `remove_server`, which can deadlock in openDAQ when a peer disconnects at the same time.
+        self._server.stop()
+
     def send(self, text):
         self.send_bytes(encode(text, time.time()))
 
-    def send_hears(self, serials):
-        self.send_bytes(encode_hears(serials))
+    def send_hears(self, serials, version):
+        self.send_bytes(encode_hears(serials, version))
 
     def send_bytes(self, data):
         packet = daq.DataPacket(self._descriptor, len(data), 0)

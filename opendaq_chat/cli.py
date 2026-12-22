@@ -9,11 +9,12 @@ from datetime import datetime
 
 import opendaq as daq
 
-from .commands import App, hint, run_command
+from .commands import RESTART, App, hint, run_command
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .room import Room, client_instance
 from .server import Server
 from .ui import open_screen
+from .update import current_version, restart
 
 PORTS_TO_TRY = 20
 
@@ -49,10 +50,11 @@ def handle_line(app, line):
 
 
 def chat(app):
+    """Returns what the command that ended the app returned."""
     for line in app.screen.lines():
         try:
-            if handle_line(app, line):
-                return
+            if result := handle_line(app, line):
+                return result
         except Exception:
             log.exception("could not handle the line")
             app.screen.notice("that didn't work, see the log")
@@ -80,16 +82,22 @@ def run():
         log.exception("could not start the server")
         where = f"port {args.port}" if args.port else f"any port from {ports[0]} to {ports[-1]}"
         sys.exit(f"opendaq-chat: can't serve on {where}: {clean(str(error))}")
+    commit, version = current_version()
+    result = None
     with open_screen() as screen:
-        room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery)
+        room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, version)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
             screen.notice(hint())
             room.start()
-            chat(App(name, screen, server, room))
+            result = chat(App(name, screen, server, room, commit))
         except KeyboardInterrupt:
             pass
         finally:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             room.close()
+    if result == RESTART:
+        room.disconnect()
+        server.stop()
+        return restart(sys.argv[1:] + ([] if args.port else ["--port", str(server.port)]))
     return 0

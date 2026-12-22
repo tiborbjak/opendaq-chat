@@ -62,7 +62,7 @@ class Room:
     A peer has joined once both directions work.
     """
 
-    def __init__(self, instance, room, serial, screen, send_hears, discovery):
+    def __init__(self, instance, room, serial, screen, send_hears, discovery, version=None):
         self._instance = instance
         self._room = room
         self._serial = serial
@@ -70,6 +70,7 @@ class Room:
         self._send_hears = send_hears
         self._hears_lock = threading.Lock()
         self._discovery = discovery
+        self._version = self._newest_version = version
         self._peers = {}
         self._tasks = queue.Queue()
         self._closing = threading.Event()
@@ -96,6 +97,11 @@ class Room:
         self._tasks.put(lambda: None)
         for thread in filter(threading.Thread.is_alive, self._threads):
             thread.join(CLOSE_TIMEOUT)
+
+    def disconnect(self):
+        """Drops the connections to all peers, once the room is closed."""
+        for peer in self._peers.values():
+            self._remove(peer.device)
 
     def _manage(self):
         while not self._closing.is_set():
@@ -161,7 +167,7 @@ class Room:
     def _tell_hears(self):
         # Locked as a whole, so an older list can't follow a newer one.
         with self._hears_lock:
-            self._send_hears(list(self._peers))
+            self._send_hears(list(self._peers), self._version)
 
     def _remove(self, device):
         try:
@@ -189,6 +195,7 @@ class Room:
                 continue
             if isinstance(message, Hears):
                 self._update_hears_me(peer, self._serial in message.serials)
+                self._check_version(peer, message.version)
             else:
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:
@@ -203,6 +210,11 @@ class Room:
         elif not hears_me and peer.hears_me.is_set():
             peer.hears_me.clear()
             self._screen.notice(f"{peer.name} left")
+
+    def _check_version(self, peer, version):
+        if peer.hears_me.is_set() and None not in (version, self._version) and version > self._newest_version:
+            self._newest_version = version
+            self._screen.notice(f"{peer.name} has a newer version, type /update to get it")
 
     def _drop(self, peer):
         if self._peers.pop(peer.serial, None):

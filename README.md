@@ -33,6 +33,7 @@ Type a line to send it to everyone who is in the room at that moment.
 |---|---|
 | `/who` | list who is here |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
+| `/update` | get the newest version from the repository you cloned and restart |
 | `/help` | explain the commands |
 | `/quit` | leave (Ctrl+C and Ctrl+D also work) |
 
@@ -46,6 +47,7 @@ A connection only carries messages one way, from the peer you connect to, so wit
 Until they do, the one who connected sees the other's messages, and `/who` marks the other with "can't hear you".
 
 The first line the app prints names its log file.
+When a peer has a newer version, the app says so. `/update` never touches your own changes: if they are in the way, it says so and does nothing.
 Set `OPENDAQ_CHAT_ROOM` to any text to only meet peers that set the same one.
 
 ## Test

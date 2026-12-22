@@ -8,6 +8,7 @@ from typing import NamedTuple
 DEFAULT_PORT = 7420
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_NAME_LENGTH = 32
+MAX_VERSION = 1_000_000
 
 # These reorder the text around them on the terminal.
 BIDI_CONTROLS = set("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -22,9 +23,10 @@ class Text(NamedTuple):
 
 
 class Hears(NamedTuple):
-    """The serial numbers of the peers that the sender receives messages from."""
+    """The serial numbers of the peers that the sender receives messages from, and its version if it knows it."""
 
     serials: list
+    version: int | None = None
 
 
 def clean(text):
@@ -41,8 +43,11 @@ def encode(text, time):
     return json.dumps({"time": time, "text": text}, ensure_ascii=False).encode("utf-8", "replace")
 
 
-def encode_hears(serials):
-    return json.dumps({"hears": serials}).encode()
+def encode_hears(serials, version=None):
+    message = {"hears": serials}
+    if version is not None:
+        message["version"] = version
+    return json.dumps(message).encode()
 
 
 def decode(data):
@@ -55,7 +60,11 @@ def decode(data):
             serials = message["hears"]
             if not isinstance(serials, list) or not all(isinstance(serial, str) for serial in serials):
                 raise TypeError
-            return Hears(serials)
+            version = message.get("version")
+            # A bool is an int too.
+            if version is not None and (type(version) is not int or not 0 < version <= MAX_VERSION):
+                raise ValueError
+            return Hears(serials, version)
         text = message["text"]
         time = datetime.fromtimestamp(message["time"])
     except (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError) as error:

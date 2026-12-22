@@ -10,12 +10,16 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual(decode(encode("žluťoučký 👩‍👩‍👧", 0)), (datetime.fromtimestamp(0), "žluťoučký 👩‍👩‍👧"))
 
         self.assertEqual(decode(encode_hears(["a", "b"])), Hears(["a", "b"]))
+        self.assertNotIn(b"version", encode_hears(["a"]))
+        self.assertEqual(decode(encode_hears(["a"], 12)), Hears(["a"], 12))
 
     def test_malformed_messages_are_rejected(self):
         cases = [b"", b"\xff\xfe", b"[1]", b'"text"', b"{}", b"[" * 60000, b'{"time": 0, "text": 5}',
                  b'{"time": "now", "text": ""}', b'{"time": 1e400, "text": ""}', b'{"time": NaN, "text": ""}',
                  b'{"time": 1%s, "text": ""}' % (b"0" * 400), encode("x" * 70000, 0),
-                 b'"hears"', b'{"hears": 5}', b'{"hears": "abc"}', b'{"hears": {"a": 1}}', b'{"hears": ["a", 1]}']
+                 b'"hears"', b'{"hears": 5}', b'{"hears": "abc"}', b'{"hears": {"a": 1}}', b'{"hears": ["a", 1]}',
+                 *(b'{"hears": [], "version": %s}' % version
+                   for version in (b"true", b"0", b"-1", b"1e3", b'"5"', b"1000001"))]
         for data in cases:
             with self.subTest(data=data[:40]), self.assertRaises(ValueError):
                 decode(data)
