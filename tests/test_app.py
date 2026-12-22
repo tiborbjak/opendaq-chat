@@ -104,6 +104,8 @@ class AppTest(unittest.TestCase):
                 if other != name:
                     peer.expect(rf"\[\d\d:\d\d\] {other}: hello from {other} žluť 🎉")
             self.assertEqual(sum("hello" in line for line in peer.lines), 2, peer.lines)
+        peers["ana"].send("done :tada: at 14:30 :nosuchthing:")
+        peers["bob"].expect(r"\[\d\d:\d\d\] ana: done 🎉 at 14:30 :nosuchthing:")
         peers["ana"].send("/who")
         peers["ana"].expect(r"\* here: ana \(you\), bob, cyn")
         self.quit(*peers.values())

@@ -9,6 +9,7 @@ import uuid
 import opendaq as daq
 
 from .commands import RESTART, App, hint, run_command
+from .emojis import replace_names
 from .history import History
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .room import Room, client_instance
@@ -40,6 +41,7 @@ def handle_line(app, line):
     line = clean(line).strip()
     if line.startswith("/"):
         return run_command(app, line)
+    line = replace_names(line)
     if len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
         app.screen.notice("message too long, not sent")
     elif line:

@@ -30,6 +30,9 @@ The candidate isn't on PyPI, so install it from a local wheel file first.
 
 Type a line to send it to everyone in the room.
 
+For an emoji, type `:` and part of its name, such as `:bic` for 💪. Enter or Tab picks the marked one, the arrow keys mark another and Esc closes the list.
+A complete name like `:tada:` also turns into its emoji when you send the line.
+
 When you join, you see up to 20 of the messages from before you came.
 Each app keeps the last 200 messages in memory and passes them on to newcomers, so they are gone once everybody has left.
 Nobody can check what is passed on: a peer can make up earlier messages, also in someone else's name.

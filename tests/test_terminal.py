@@ -84,6 +84,42 @@ class TerminalTest(unittest.TestCase):
         ana = TerminalPeer(self, "ana", PORT)
         ana.expect(r"\[\d\d:\d\d\] \x1b\[\d+mbob\x1b\[0m: early\r?\n[^\n]*──── earlier messages above ────")
 
+    def test_completes_emoji(self):
+        ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        ana.expect("bob joined")
+        bob.expect(r"\* ana joined")
+        down, escape = "\x1b[B", "\x1b"
+        ana.type("go :bic")
+        ana.expect("flexed_biceps")
+        ana.type(down * 3 + "\r now\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: go 💪 now")
+        for key in "\r\t":
+            ana.type(":muscl")
+            ana.expect("💪 muscle")
+            ana.output = ""
+            ana.type(key)
+            ana.expect("💪")
+            ana.type("!\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: 💪!", count=2)
+        ana.type("not :fir")
+        ana.expect("🔥 fire")
+        ana.type(escape)
+        time.sleep(1)
+        ana.type("\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: not :fir")
+        self.assertEqual(sum("ana: " in line for line in bob.lines), 4, bob.lines)
+
+    def test_lines_with_colons_need_one_enter(self):
+        ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        ana.expect("bob joined")
+        bob.expect(r"\* ana joined")
+        for line in ("at 14:30", "see http://example.com:80/a", "fine :)", "so: :D", ":xyzzy"):
+            for key in line:
+                ana.type(key)
+                time.sleep(0.02)
+            ana.type("\r")
+            bob.expect(r"\[\d\d:\d\d\] ana: " + re.escape(line))
+
     def test_ctrl_c(self):
         for delay in (0.3, 0.6, 1, 2):
             with self.subTest(delay=delay):

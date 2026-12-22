@@ -6,7 +6,12 @@ import zlib
 from datetime import date, datetime
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.application import get_app
+from prompt_toolkit.filters import Condition, completion_is_selected, has_completions
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.patch_stdout import patch_stdout
+
+from .emojis import MAX_FOUND, UNFINISHED, EmojiCompleter
 
 log = logging.getLogger("opendaq_chat")
 
@@ -62,11 +67,40 @@ class PlainScreen:
             log.exception("could not print")
 
 
+@Condition
+def emoji_is_unfinished():
+    return bool(UNFINISHED.search(get_app().current_buffer.document.text_before_cursor))
+
+
+def highlight_first(buffer):
+    """Shows what Enter picks. The typed line only changes once it is picked."""
+    if buffer.complete_state:
+        buffer.complete_state.go_to_index(0)
+
+
+completion_keys = KeyBindings()
+
+
+@completion_keys.add("enter", filter=completion_is_selected)
+@completion_keys.add("tab", filter=completion_is_selected)
+def pick(event):
+    buffer = event.current_buffer
+    buffer.apply_completion(buffer.complete_state.current_completion)
+
+
+@completion_keys.add("escape", filter=has_completions, eager=True)
+def close_list(event):
+    event.current_buffer.cancel_completion()
+
+
 class TerminalScreen(PlainScreen):
     """Prints above the line being typed, which own messages replace once they are sent."""
 
     def __enter__(self):
-        self._session = PromptSession("> ", erase_when_done=True)
+        self._session = PromptSession("> ", erase_when_done=True, completer=EmojiCompleter(),
+                                      complete_while_typing=emoji_is_unfinished, key_bindings=completion_keys,
+                                      reserve_space_for_menu=MAX_FOUND + 1)
+        self._session.default_buffer.on_completions_changed += highlight_first
         self._patch = patch_stdout(raw=True)
         self._patch.__enter__()
         return self
