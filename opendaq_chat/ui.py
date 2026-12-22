@@ -12,7 +12,7 @@ from prompt_toolkit.filters import Condition, completion_is_selected, has_comple
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.patch_stdout import patch_stdout
 
-from .emojis import MAX_FOUND, UNFINISHED, EmojiCompleter
+from .emojis import MAX_FOUND, UNFINISHED, EmojiCompleter, padded
 
 log = logging.getLogger("opendaq_chat")
 
@@ -70,7 +70,7 @@ class PlainScreen:
     def _past(self, entry):
         time = datetime.fromtimestamp(entry.time)
         day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
-        reactions = "".join(f"  {emoji} {len(serials)}" for emoji, serials in entry.reactions.items())
+        reactions = "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in entry.reactions.items())
         return f"[{day}{time:%H:%M}] {self._name(entry.name)}: {entry.text}{reactions}"
 
     def _print(self, line):

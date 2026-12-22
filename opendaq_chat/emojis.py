@@ -4,6 +4,7 @@ from functools import lru_cache
 
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.document import Document
+from prompt_toolkit.utils import get_cwidth
 
 MAX_FOUND = 10
 
@@ -52,10 +53,16 @@ def is_emoji(text):
     return text in EMOJI_DATA
 
 
+def padded(emoji):
+    """Returns the emoji for use before a space, which emoji like ❤️ would cover: they are drawn two columns wide,
+    but some terminals only advance by the one column of their first character."""
+    return emoji + " " * (sum(map(get_cwidth, emoji)) == 1)
+
+
 class EmojiCompleter(Completer):
     def get_completions(self, document: Document, complete_event):
         if match := UNFINISHED.search(document.text_before_cursor):
             for emoji, name in search(match[1]):
                 # Terminals disagree on the width of emoji made of several, which would garble the list.
                 simple = emoji.split("\u200d")[0].replace("\ufe0f", "")
-                yield Completion(emoji, -len(match[0]), f"{simple} {name}")
+                yield Completion(emoji, -len(match[0]), f"{padded(simple)} {name}")

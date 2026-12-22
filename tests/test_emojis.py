@@ -4,7 +4,7 @@ import unittest
 
 from prompt_toolkit.document import Document
 
-from opendaq_chat.emojis import MAX_FOUND, EmojiCompleter, replace_names, search
+from opendaq_chat.emojis import MAX_FOUND, EmojiCompleter, padded, replace_names, search
 
 
 class EmojisTest(unittest.TestCase):
@@ -41,6 +41,9 @@ class EmojisTest(unittest.TestCase):
             self.assertEqual(replace_names(text), text)
             for end in range(len(text) + 1):
                 self.assertEqual(list(EmojiCompleter().get_completions(Document(text[:end]), None)), [], text[:end])
+
+    def test_space_after_an_emoji_wider_than_its_first_character(self):
+        self.assertEqual([padded(emoji) for emoji in ("❤️", "1️⃣", "👍", "🇹🇷")], ["❤️ ", "1️⃣ ", "👍", "🇹🇷"])
 
     def test_data_is_not_loaded_at_the_start(self):
         code = "import sys, opendaq_chat.cli; sys.exit('emoji' in sys.modules)"

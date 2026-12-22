@@ -3,7 +3,7 @@ import json
 import threading
 from dataclasses import dataclass, field, replace
 
-from .emojis import is_emoji
+from .emojis import is_emoji, padded
 from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, clean_name, is_serial, read_text
 
 MAX_ENTRIES = 200
@@ -56,7 +56,8 @@ def join_reactions(reactions, more):
 
 def describe_reaction(name, reaction, entry):
     """Returns what to show for a reaction to the entry, which is None if it isn't known here."""
-    done = f"{name} took back {reaction.emoji} from" if reaction.removed else f"{name} reacted {reaction.emoji} to"
+    emoji = padded(reaction.emoji)
+    done = f"{name} took back {emoji} from" if reaction.removed else f"{name} reacted {emoji} to"
     if entry is None:
         return f"{done} an earlier message"
     text = entry.text if len(entry.text) <= MAX_QUOTED else entry.text[:MAX_QUOTED - 1] + "…"

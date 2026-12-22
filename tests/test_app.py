@@ -257,15 +257,15 @@ class AppTest(unittest.TestCase):
         cyn.send("hi")
         ana.expect(r"\[\d\d:\d\d\] cyn: hi")
         ana.send("/react ❤️")
-        ana.expect(r'\* ana reacted ❤️ to cyn: "hi"')
-        bob.expect(r"\* ana reacted ❤️ to an earlier message")
+        ana.expect(r'\* ana reacted ❤️  to cyn: "hi"')
+        bob.expect(r"\* ana reacted ❤️  to an earlier message")
         for peer in (ana, bob):
             self.assertEqual(sum("reacted" in line for line in peer.lines), 4, peer.lines)
             self.assertNotIn("\a", "".join(peer.lines))
 
         ana.send("/react ❤️")
-        ana.expect(r'\* ana took back ❤️ from cyn: "hi"')
-        bob.expect(r"\* ana took back ❤️ from an earlier message")
+        ana.expect(r'\* ana took back ❤️  from cyn: "hi"')
+        bob.expect(r"\* ana took back ❤️  from an earlier message")
         ana.send("/react 💪 3")
         for peer in (ana, bob):
             peer.expect(r'\* ana took back 💪 from bob: "first"')
