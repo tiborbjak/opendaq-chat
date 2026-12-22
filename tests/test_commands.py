@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
 
@@ -53,6 +53,14 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(self.notices, ["there is no message from someone else yet",
                                         "there aren't that many messages from someone else"])
         self.assertEqual(self.sent, [])
+
+    def test_reacts_to_what_arrived_last_whatever_the_clocks_say(self):
+        now = datetime.now()
+        for name, skew in (("ahead", 3600), ("right", 0), ("behind", -3600)):
+            self.app.history.add(name, name, now + timedelta(seconds=skew), "hi")
+        for argument in ("👍", "👍 2", "👍 3"):
+            handle_line(self.app, f"/react {argument}")
+        self.assertEqual([reaction.serial for reaction in self.sent], ["behind", "right", "ahead"])
 
     def test_the_same_reaction_again_takes_it_back(self):
         self.app.history.add("other", "bob", datetime.now(), "hi")

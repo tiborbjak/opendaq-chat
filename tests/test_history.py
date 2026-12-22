@@ -136,6 +136,14 @@ class HistoryTest(unittest.TestCase):
         self.assertLessEqual(len(dump.encode()), MAX_BYTES)
         self.assertEqual([len(item.get("reactions", ())) for item in json.loads(dump)], [0, 0, 0, 0, 3])
 
+    def test_not_from_is_in_order_of_arrival(self):
+        mine = history(message(900, "ahead"), message(5, "me", "m"), message(1, "behind", "b"), message(6, "now", "c"))
+        mine.merge(history(message(950, "fetched late"), message(2, "fetched early"), message(1, "behind", "b")).dump())
+        self.assertEqual(texts(mine.not_from("m")), ["fetched early", "fetched late", "ahead", "behind", "now"])
+        self.assertTrue(mine.add(*message(3, "live")))
+        self.assertEqual(texts(mine.not_from("m"))[-2:], ["now", "live"])
+        self.assertEqual(texts(mine.last(1)), ["fetched late"])
+
     def test_only_the_newest_are_kept(self):
         mine = history(*map(message, range(10, MAX_ENTRIES + 10)))
         self.assertEqual(mine.merge(history(message(1)).dump()), [])

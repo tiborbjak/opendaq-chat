@@ -90,6 +90,8 @@ class History:
     def __init__(self):
         self._lock = threading.Lock()
         self._entries = {}
+        # The keys of those that weren't fetched, in the order they arrived.
+        self._live = {}
         self._shown_by_merge = set()
 
     def add(self, serial, name, sent, text):
@@ -101,6 +103,7 @@ class History:
         with self._lock:
             if entry.key in self._entries:
                 entry = replace(entry, reactions=self._entries[entry.key].reactions)
+            self._live[entry.key] = None
             self._insert({entry.key: entry})
             return entry not in self._shown_by_merge
 
@@ -121,13 +124,18 @@ class History:
     def _insert(self, entries):
         newest = sorted({**self._entries, **entries}.values(), key=lambda entry: entry.time)[-MAX_ENTRIES:]
         self._entries = {entry.key: entry for entry in newest}
+        self._live = {key: None for key in self._live if key in self._entries}
 
     def last(self, count):
         with self._lock:
             return list(self._entries.values())[-count:]
 
     def not_from(self, serial):
-        return [entry for entry in self.last(MAX_ENTRIES) if entry.serial != serial]
+        """Returns those that were fetched by time, and then the live ones as they arrived, whatever their clocks say."""
+        with self._lock:
+            fetched = [entry for key, entry in self._entries.items() if key not in self._live]
+            live = [self._entries[key] for key in self._live]
+        return [entry for entry in fetched + live if entry.serial != serial]
 
     def react(self, serial, reaction):
         """Adds or removes the reaction of the peer with this serial number.
