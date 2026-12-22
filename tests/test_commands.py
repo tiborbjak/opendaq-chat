@@ -67,7 +67,7 @@ class CommandsTest(unittest.TestCase):
         for _ in range(3):
             handle_line(self.app, "/react 👍")
         self.assertEqual([reaction.removed for reaction in self.sent], [False, True, False])
-        self.assertEqual(self.notices[1:], ['ana took back 👍 from bob: "hi"', 'ana reacted 👍 to bob: "hi"'])
+        self.assertEqual(self.notices[1:], ['ana took back 👍 from bob: "hi"', 'ana reacted 👍 to bob: "hi"  👍 1'])
 
     def test_reaction_over_the_limit_is_not_sent(self):
         self.app.history.add("other", "bob", datetime.now(), "hi")

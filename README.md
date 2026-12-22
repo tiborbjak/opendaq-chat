@@ -35,7 +35,7 @@ A complete name like `:tada:` also turns into its emoji when you send the line.
 
 When you join, you see up to 20 of the messages from before you came.
 Each app keeps the last 200 messages in memory and passes them on to newcomers, so they are gone once everybody has left.
-Earlier messages show their reactions as counts: `[13:40] bob: morning!  👍 2  🎉 1`.
+Earlier messages, and the line about a new reaction, show all reactions to the message as counts: `[13:40] bob: morning!  👍 2  🎉 1`.
 Nobody can check what is passed on: a peer can make up earlier messages and reactions, also in someone else's name.
 
 | Command | |

@@ -27,6 +27,11 @@ class Entry:
     def key(self):
         return self.serial, self.time, self.text
 
+    @property
+    def counts(self):
+        """The reactions as shown after the message."""
+        return "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in self.reactions.items())
+
 
 def make_entry(serial, name, sent, text):
     """Raises one of MALFORMED if the message can't be in the history."""
@@ -61,7 +66,7 @@ def describe_reaction(name, reaction, entry):
     if entry is None:
         return f"{done} an earlier message"
     text = entry.text if len(entry.text) <= MAX_QUOTED else entry.text[:MAX_QUOTED - 1] + "…"
-    return f'{done} {entry.name}: "{text}"'
+    return f'{done} {entry.name}: "{text}"{entry.counts}'
 
 
 def parse(data):
@@ -140,7 +145,7 @@ class History:
     def react(self, serial, reaction):
         """Adds or removes the reaction of the peer with this serial number.
 
-        Returns the message, or None if it isn't here, and whether its reactions have changed.
+        Returns the message as it is now, or None if it isn't here, and whether its reactions have changed.
         """
         with self._lock:
             entry = next((entry for entry in self._entries.values()
@@ -153,8 +158,9 @@ class History:
                 reactions = {emoji: serials for emoji, serials in left.items() if serials}
             else:
                 reactions = join_reactions(entry.reactions, {reaction.emoji: [serial]})
-            self._entries[entry.key] = replace(entry, reactions=reactions)
-            return entry, reactions != entry.reactions
+            changed = reactions != entry.reactions
+            entry = self._entries[entry.key] = replace(entry, reactions=reactions)
+            return entry, changed
 
     def dump(self):
         """Returns the newest entries that fit into MAX_BYTES, as JSON, and as many of their reactions as still fit."""

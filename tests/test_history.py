@@ -64,8 +64,8 @@ class HistoryTest(unittest.TestCase):
 
     def test_reaction_quotes_my_own_copy(self):
         mine = history(message(1, "hi"), message(2, "x" * 41, "b"))
-        for (serial, _, sent, _), quoted in ((message(1), 'name of a: "hi"'),
-                                             (message(2, serial="b"), f'name of b: "{"x" * 39}…"'),
+        for (serial, _, sent, _), quoted in ((message(1), 'name of a: "hi"  👍 1'),
+                                             (message(2, serial="b"), f'name of b: "{"x" * 39}…"  👍 1'),
                                              (message(1, serial="b"), "an earlier message")):
             reaction = Reaction("👍", serial, sent.timestamp())
             entry, changed = mine.react("c", reaction)

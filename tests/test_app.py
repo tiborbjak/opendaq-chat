@@ -247,9 +247,9 @@ class AppTest(unittest.TestCase):
         ana.send("/react 💪 2")
         bob.send("/react 🎉")
         for peer in (ana, bob):
-            peer.expect(rf'\* ana reacted 👍 to bob: "second {"x" * 32}…"')
-            peer.expect(r'\* ana reacted 💪 to bob: "first"')
-            peer.expect(r'\* bob reacted 🎉 to ana: "mine"')
+            peer.expect(rf'\* ana reacted 👍 to bob: "second {"x" * 32}…"  👍 1')
+            peer.expect(r'\* ana reacted 💪 to bob: "first"  💪 1')
+            peer.expect(r'\* bob reacted 🎉 to ana: "mine"  🎉 1')
 
         # Bob never hears cyn.
         ana.send(f"/connect 127.0.0.1:{PORT + 2}")
@@ -257,7 +257,7 @@ class AppTest(unittest.TestCase):
         cyn.send("hi")
         ana.expect(r"\[\d\d:\d\d\] cyn: hi")
         ana.send("/react ❤️")
-        ana.expect(r'\* ana reacted ❤️  to cyn: "hi"')
+        ana.expect(r'\* ana reacted ❤️  to cyn: "hi"  ❤️  1')
         bob.expect(r"\* ana reacted ❤️  to an earlier message")
         for peer in (ana, bob):
             self.assertEqual(sum("reacted" in line for line in peer.lines), 4, peer.lines)
@@ -270,9 +270,9 @@ class AppTest(unittest.TestCase):
         for peer in (ana, bob):
             peer.expect(r'\* ana took back 💪 from bob: "first"')
         ana.send("/react 🎉 3")
-        bob.expect(r'\* ana reacted 🎉 to bob: "first"')
+        bob.expect(r'\* ana reacted 🎉 to bob: "first"  🎉 1')
         bob.send("/react 👍 1")
-        ana.expect(r'\* bob reacted 👍 to ana: "mine"')
+        ana.expect(r'\* bob reacted 👍 to ana: "mine"  🎉 1  👍 1')
         cyn.send(f"/connect 127.0.0.1:{PORT}")
         for peer in (ana, cyn):
             if peer is ana:

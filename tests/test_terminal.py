@@ -105,7 +105,7 @@ class TerminalTest(unittest.TestCase):
         ana.type("/react :partyi")
         ana.expect("🥳 partying_face")
         ana.type("\t\r")
-        bob.expect(r'\* ana reacted 🥳 to bob: "morning"')
+        bob.expect(r'\* ana reacted 🥳 to bob: "morning"  🥳 1')
         ana.type("not :fir")
         ana.expect("🔥 fire")
         ana.type(escape)

@@ -82,7 +82,8 @@ def react(app, argument):
     entry = entries[-int(count)]
     mine = app.server.serial
     reaction = Reaction(emoji, entry.serial, entry.time, removed=mine in entry.reactions.get(emoji, ()))
-    if not app.history.react(mine, reaction)[1]:
+    entry, changed = app.history.react(mine, reaction)
+    if not changed:
         app.screen.notice("that message can't take more reactions")
         return
     app.server.send_reaction(reaction)
