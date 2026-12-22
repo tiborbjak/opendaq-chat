@@ -129,6 +129,7 @@ Tell them:
 - On Windows, openDAQ can serve on a port that is already taken, so the app can't move on to the next one there. The two tests for that are skipped.
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
+- **To add a command**, write a function in `commands.py` and put `@command(usage, help)` on it. The start-up hint and `/help` pick it up; add it to the table in `README.md` too.
 - Keep it small. Comments only say what the code can't.
 - Commit messages are one line, without agent attribution. Never push.
 

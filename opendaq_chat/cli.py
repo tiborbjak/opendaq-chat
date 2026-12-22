@@ -9,13 +9,13 @@ from datetime import datetime
 
 import opendaq as daq
 
+from .commands import App, hint, run_command
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .room import Room, client_instance
 from .server import Server
 from .ui import open_screen
 
 PORTS_TO_TRY = 20
-HELP = "commands: /who, /connect <host[:port]>, /quit"
 
 log = logging.getLogger("opendaq_chat")
 
@@ -34,39 +34,28 @@ def open_log():
     return path, daq.BasicFileLoggerSink(path)
 
 
-def handle_line(line, name, screen, server, room):
-    """Returns False when the user wants to quit."""
+def handle_line(app, line):
+    """Returns what a command returned to end the app, or None to go on."""
     line = clean(line).strip()
-    command, _, argument = line.partition(" ")
-    if command == "/quit":
-        return False
-    if command == "/who":
-        screen.notice("here: " + ", ".join([f"{name} (you)", *room.names()]))
-    elif command == "/connect":
-        try:
-            room.connect(argument.strip())
-        except ValueError as error:
-            screen.notice(str(error))
-    elif line.startswith("/"):
-        screen.notice(HELP)
-    elif len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
-        screen.notice("message too long, not sent")
+    if line.startswith("/"):
+        return run_command(app, line)
+    if len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
+        app.screen.notice("message too long, not sent")
     elif line:
-        server.send(line)
-        screen.own_message(datetime.now(), name, line)
-        if not room.has_listeners():
-            screen.notice("nobody has joined yet, so this may not have reached anyone")
-    return True
+        app.server.send(line)
+        app.screen.own_message(datetime.now(), app.name, line)
+        if not app.room.has_listeners():
+            app.screen.notice("nobody has joined yet, so this may not have reached anyone")
 
 
-def chat(name, screen, server, room):
-    for line in screen.lines():
+def chat(app):
+    for line in app.screen.lines():
         try:
-            if not handle_line(line, name, screen, server, room):
+            if handle_line(app, line):
                 return
         except Exception:
             log.exception("could not handle the line")
-            screen.notice("that didn't work, see the log")
+            app.screen.notice("that didn't work, see the log")
 
 
 def run():
@@ -95,9 +84,9 @@ def run():
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
-            screen.notice(HELP)
+            screen.notice(hint())
             room.start()
-            chat(name, screen, server, room)
+            chat(App(name, screen, server, room))
         except KeyboardInterrupt:
             pass
         finally:

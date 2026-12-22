@@ -33,6 +33,7 @@ Type a line to send it to everyone who is in the room at that moment.
 |---|---|
 | `/who` | list who is here |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
+| `/help` | explain the commands |
 | `/quit` | leave (Ctrl+C and Ctrl+D also work) |
 
 | Option | |
