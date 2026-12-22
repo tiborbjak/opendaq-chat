@@ -140,6 +140,8 @@ def plot(app, argument):
         app.screen.notice(f"nobody here is called {argument}")
     elif len(found) > 1:
         app.screen.notice(f"{len(found)} people here are called {argument}, so it isn't clear whom you mean")
+    elif found[0] is not app.server and found[0].connection is None:
+        app.screen.notice(f"you can't connect to {argument}, so you can't see their signals")
     elif not found[0].shared_signal():
         app.screen.notice(f"{argument} isn't sharing a signal")
     else:

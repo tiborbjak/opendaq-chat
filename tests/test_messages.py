@@ -3,8 +3,9 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.messages import (MAX_CLOCK_DIFFERENCE, Hears, Reaction, clean, clean_name, decode, encode, encode_hears,
-                                   encode_reaction, parse_address)
+from opendaq_chat.messages import (MAX_CLOCK_DIFFERENCE, Delivery, Hears, Reaction, add_number, clean, clean_name,
+                                   decode, decode_delivery, encode, encode_delivery, encode_hears, encode_reaction,
+                                   parse_address, read_number)
 
 
 class MessagesTest(unittest.TestCase):
@@ -48,6 +49,23 @@ class MessagesTest(unittest.TestCase):
                 data = json.dumps(bad).replace('"reaction"', f'"{kind}"').encode()
                 with self.subTest(data=data[:80]), self.assertRaises(ValueError):
                     decode(data)
+
+    def test_delivery_round_trip(self):
+        for delivery in (Delivery("a", "ana žluť", encode("🎉", 0)), Delivery("a", "ana", history="[]")):
+            self.assertEqual(decode_delivery(encode_delivery(delivery)), delivery)
+
+    def test_malformed_deliveries_are_rejected(self):
+        good = {"serial": "a", "name": "\x1b", "message": "{}"}
+        self.assertEqual(decode_delivery(json.dumps(good)), Delivery("a", "\ufffd", b"{}"))
+        changes = ({"serial": "\x1b"}, {"serial": None}, {"name": 5}, {"message": 5}, {"message": None}, {"message": "\ud800"})
+        for data in ("", "[" * 100000, "[]", *(json.dumps({**good, **change}) for change in changes)):
+            with self.subTest(data=data[:80]), self.assertRaises(ValueError):
+                decode_delivery(data)
+
+    def test_numbers(self):
+        numbered = add_number(encode("x", 0), 7)
+        self.assertEqual(decode(numbered), decode(encode("x", 0)))
+        self.assertEqual([read_number(data) for data in (numbered, b"{}", b'{"number": []}')], [7, None, None])
 
     def test_control_characters_are_replaced(self):
         self.assertEqual(clean("a\x1b[2J\x07\x9b\u202e\u2028b\nc\td"), "a\ufffd[2J\ufffd\ufffd\ufffd\ufffdb c d")

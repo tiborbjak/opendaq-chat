@@ -1,9 +1,11 @@
 import threading
 import unittest
+from time import monotonic
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from opendaq_chat.room import Room
+from opendaq_chat.messages import Hears
+from opendaq_chat.room import Peer, Room
 
 
 class Unreadable:
@@ -45,7 +47,7 @@ class ScanTest(unittest.TestCase):
             device("opendaq-chat", "7", "another new peer"),
         )
         room = Room(instance, "opendaq-chat", "mine", None, None, discovery=True, history=None)
-        room._peers["known"] = None
+        room._peers["known"] = SimpleNamespace(connection=object())
         with self.assertLogs("opendaq_chat"):
             room._scan()
         self.assertEqual(instance.added, ["new peer", "another new peer"])
@@ -66,8 +68,10 @@ class SharingTest(unittest.TestCase):
     def test_a_device_removed_while_looking_does_not_drop_the_peer(self):
         notices = []
         room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None)
-        peer = SimpleNamespace(name="ana", shares="AI0", hears_me=threading.Event(), connected=lambda: True,
-                               receive=lambda: [], shared_signal=Mock(side_effect=[RuntimeError, None]))
+        peer = Peer("1", "ana")
+        peer.shares = "AI0"
+        peer.connection = SimpleNamespace(connected=lambda: True, receive=lambda: [])
+        peer.shared_signal = Mock(side_effect=[RuntimeError, None])
         peer.hears_me.set()
         with self.assertLogs("opendaq_chat"):
             room._poll_peer(peer)
@@ -88,17 +92,34 @@ class UnreachableTest(unittest.TestCase):
         for _ in range(times):
             self.room._scan()
 
+    def test_not_noticed_right_away(self):
+        with self.assertLogs("opendaq_chat"):
+            self.scan(5, device("opendaq-chat", "1", "peer"))
+        self.assertEqual(self.notices, [])
+
+    def test_a_peer_that_delivers_is_not_noticed_and_tried_rarely(self):
+        self.room._peers["1"] = Peer("1", "ana")
+        with patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0):
+            self.scan(5, device("opendaq-chat", "1", "peer"))
+            self.room._peers["1"].connect_at = 0
+            self.scan(5, device("opendaq-chat", "1", "peer"))
+        self.assertEqual(self.notices, [])
+        self.assertEqual(self.instance.added, ["peer"])
+
+    @patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0)
     def test_noticed_once_per_address_after_repeated_failures(self):
         with self.assertLogs("opendaq_chat") as logs:
             self.scan(2, device("opendaq-chat", "1", "peer"))
             self.assertEqual(self.notices, [])
             self.scan(5, device("opendaq-chat", "2", "restarted"),
                       device("opendaq-chat", "3", "other", "\x1b[2J" + "1" * 100, 7421))
-        text = "found a peer at {} but can't connect, a firewall there may be blocking port {}"
+        text = ("found a peer at {} but can't connect, a firewall there may be blocking port {}; "
+                "they can /update and /connect to you instead")
         self.assertEqual(self.notices, [text.format("10.0.0.1", 7420), text.format("\ufffd[2J" + "1" * 60, 7421)])
-        self.assertEqual(len(logs.output), 6)
+        self.assertEqual(len(logs.output), 2)
         self.assertEqual(len(self.instance.added), 12)
 
+    @patch("opendaq_chat.room.TIME_BEFORE_NOTICE", 0)
     def test_noticed_again_after_it_connected(self):
         peer = device("opendaq-chat", "1", "peer")
         with self.assertLogs("opendaq_chat"):
@@ -108,6 +129,24 @@ class UnreachableTest(unittest.TestCase):
             del self.room._add
             self.scan(3, peer)
         self.assertEqual(len(self.notices), 2)
+
+
+class DeliveryTest(unittest.TestCase):
+    def test_delivers_only_while_the_peer_is_not_connected_to_me(self):
+        screen = SimpleNamespace(notice=lambda text: None)
+        room = Room(None, "opendaq-chat", "mine", screen, lambda *args: None, True, SimpleNamespace(dump=lambda: "[]"),
+                    server=SimpleNamespace(name="me"))
+        peer = room._peers["1"] = Peer("1", "ana")
+        peer.connection = SimpleNamespace(can_deliver=True)
+        peer.deliver_at = monotonic() - 1
+        for hears, delivers in ((Hears(["mine"]), False), (Hears([]), False), (Hears(["mine"], None, ["mine"]), True),
+                                (Hears(["mine"]), False)):
+            room._update_hears(peer, hears)
+            if delivers:
+                peer.deliver_at = 0
+            room._keep_delivering(peer)
+            self.assertEqual(peer.delivering, delivers, hears)
+        self.assertEqual(room._to_deliver.get()[2].history, "[]")
 
 
 class VersionTest(unittest.TestCase):

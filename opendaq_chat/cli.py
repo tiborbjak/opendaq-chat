@@ -98,7 +98,7 @@ def run():
     result = None
     with open_screen(args.sound, history.counts) as screen:
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
-                    version)
+                    version, server)
         plot = Plot(screen)
         app = App(name, screen, server, room, history, commit, plot)
         view = View(app, handle_line)

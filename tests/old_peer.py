@@ -1,10 +1,11 @@
-"""The app without the `History` function, as in older versions."""
+"""The app without the functions `History` and `Deliver`, as in older versions."""
 from opendaq_chat import cli
 
 
 class OldServer(cli.Server):
     def _serve(self, ports):
-        self._instance.root_device.remove_property("History")
+        for name in ("History", "Deliver"):
+            self._instance.root_device.remove_property(name)
         return super()._serve(ports)
 
 

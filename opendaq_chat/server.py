@@ -1,10 +1,11 @@
-"""The side of the app that peers connect to: a device with an `outbox` signal and a `History` function."""
+"""The side of the app that peers connect to: a device with a signal and two functions."""
+import queue
 import threading
 from datetime import datetime
 
 import opendaq as daq
 
-from .messages import encode, encode_hears, encode_reaction
+from .messages import add_number, encode, encode_hears, encode_reaction
 from .plot import shared_signal
 
 SAMPLE_RATE = 100.0
@@ -49,13 +50,28 @@ class Server:
         permissions.assign("everyone", read_only)
         self._instance.root_device.permission_manager.permissions = permissions.build()
 
-        self._name = name
+        # What peers deliver that I'm not connected to.
+        self.deliveries = queue.Queue()
+        arguments = daq.List()
+        arguments.append(daq.ArgumentInfo("delivery", daq.CoreType.ctString))
+        takes_string = daq.CallableInfo(arguments, daq.CoreType.ctString, False)
+        self._instance.root_device.add_property(daq.FunctionProperty("Deliver", takes_string, False))
+        self._instance.root_device.set_property_value("Deliver", daq.Function(self._take_delivery))
+
+        self.name = name
+        # Called with every message that is sent, in order.
+        self.on_send = lambda data: None
+        self._sent = 0
         self.serial = serial
         self._history = history
         self._send_lock = threading.Lock()
         self.port, self._server = self._serve(ports)
         if discovery:
             self._server.enable_discovery()
+
+    def _take_delivery(self, delivery):
+        self.deliveries.put(str(delivery))
+        return daq.String("")
 
     def _serve(self, ports):
         server_type = daq.IServerType.cast_from(self._instance.available_server_types["OpenDAQNativeStreaming"])
@@ -112,19 +128,25 @@ class Server:
         """Returns the time that the message carries."""
         now = datetime.now()
         # Kept before it is sent, so a peer that connects in between doesn't miss it.
-        self._history.add(self.serial, self._name, now, text)
-        self.send_bytes(encode(text, now.timestamp()))
+        self._history.add(self.serial, self.name, now, text)
+        self._send(encode(text, now.timestamp()))
         return now
 
-    def send_hears(self, serials, version):
-        self.send_bytes(encode_hears(serials, version))
+    def send_hears(self, serials, version, delivering):
+        self._send(encode_hears(serials, version, delivering))
 
     def send_reaction(self, reaction):
-        self.send_bytes(encode_reaction(reaction))
+        self._send(encode_reaction(reaction))
+
+    def _send(self, message):
+        # A signal can only send from one thread at a time.
+        with self._send_lock:
+            self._sent += 1
+            data = add_number(message, self._sent)
+            self.send_bytes(data)
+            self.on_send(data)
 
     def send_bytes(self, data):
         packet = daq.DataPacket(self._descriptor, len(data), 0)
         memoryview(packet.raw_data)[:] = data
-        # A signal can only send from one thread at a time.
-        with self._send_lock:
-            self._outbox.send_packet(packet)
+        self._outbox.send_packet(packet)

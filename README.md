@@ -65,8 +65,9 @@ Nobody can check what is passed on: a peer can make up earlier messages and reac
 | `--no-sound` | start with the sound off |
 
 A peer joins once you hear each other.
-A connection only carries messages one way, from the peer you connect to, so without discovery both sides have to `/connect` to each other.
-Until they do, the one who connected sees the other's messages, and `/who` marks the other with "can't hear you".
+It is enough if one of you can connect to the other, so a firewall on one computer usually isn't in the way. Without discovery, one of you has to `/connect`.
+Two peers that are both behind such a firewall don't see each other's messages, even if both hear a third. The app then says that it found a peer but can't connect.
+With a peer that has an older version, both sides have to connect. Until then, `/who` marks the other with "can't hear you".
 
 The sound is your terminal's bell, at most once every 2 seconds. Some terminals mute it or flash instead.
 

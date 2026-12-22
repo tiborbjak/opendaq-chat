@@ -65,6 +65,10 @@ class Process:
             if not self._changed.wait_for(matched, TIMEOUT):
                 raise AssertionError(f"no {pattern!r} (x{count}) in:\n" + "\n".join(self.lines))
 
+    def unblock(self):
+        """Lets others connect to the app in blocked_peer.py."""
+        self._process.send_signal(signal.SIGUSR1)
+
     def interrupt(self):
         # Python misses a signal that arrives just before it blocks on reading stdin.
         time.sleep(1)
@@ -88,6 +92,14 @@ class Peer(Process):
 class Viewer(Process):
     def __init__(self, test, port, **kwargs):
         super().__init__(test, str(Path(__file__).with_name("viewer.py")), str(port), **kwargs)
+
+
+def old_peer(test, name, port, *args):
+    return Process(test, str(Path(__file__).with_name("old_peer.py")), "--name", name, "--port", str(port), *args)
+
+
+def blocked_peer(test, name, port, *args):
+    return Process(test, str(Path(__file__).with_name("blocked_peer.py")), "--name", name, "--port", str(port), *args)
 
 
 class AppTest(unittest.TestCase):
@@ -189,7 +201,7 @@ class AppTest(unittest.TestCase):
         self.quit(ana, bob, dee)
 
     def test_peer_without_history_joins(self):
-        old = Process(self, str(Path(__file__).with_name("old_peer.py")), "--name", "old", "--port", str(PORT))
+        old = old_peer(self, "old", PORT)
         old.expect(r"\* commands: .*")
         old.send("said before ana came")
         old.expect(r"\* nobody has joined yet.*")
@@ -204,7 +216,7 @@ class AppTest(unittest.TestCase):
 
     def test_connect_without_discovery(self):
         ana = Peer(self, "ana", PORT, "--no-discovery")
-        bob = Peer(self, "bob", PORT + 1, "--no-discovery")
+        bob = old_peer(self, "bob", PORT + 1, "--no-discovery")
         stranger = Peer(self, "stranger", PORT + 2, "--no-discovery", room=f"{ROOM}-other")
         for peer in (ana, bob, stranger):
             peer.expect(r"\* commands: .*")
@@ -237,19 +249,95 @@ class AppTest(unittest.TestCase):
         self.assertFalse([line for line in bob.lines if "can't hear" in line], bob.lines)
         self.quit(ana, bob, stranger)
 
-    def test_unreachable_peer_is_noticed_once(self):
-        blocked = Process(self, str(Path(__file__).with_name("unreachable.py")), str(PORT + 1))
-        blocked.expect("ready")
-        ana = Peer(self, "ana", PORT)
-        ana.expect(rf"\* found a peer at \S+ but can't connect, a firewall there may be blocking port {PORT + 1}")
-        bob = Peer(self, "bob", PORT + 2)
+    def test_connecting_from_one_side_is_enough(self):
+        ana, bob = (Peer(self, name, PORT + i, "--no-discovery") for i, name in enumerate(["ana", "bob"]))
+        for peer in (ana, bob):
+            peer.expect(r"\* commands: .*")
+        bob.send(f"/connect 127.0.0.1:{PORT}")
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+        self.quit(ana)
+        bob.expect(r"\* ana left")
+        self.quit(bob)
+
+    @unittest.skipIf(WINDOWS, "the test can't block a port there")
+    def test_blocked_peer_joins_and_chats(self):
+        for blocked_first in (True, False):
+            with self.subTest(blocked_first=blocked_first):
+                peers = {}
+                for name in ("bob", "ana") if blocked_first else ("ana", "bob"):
+                    peers[name] = (blocked_peer(self, name, PORT + 1) if name == "bob" else Peer(self, name, PORT))
+                    peers[name].expect(r"\* commands: .*")
+                    peers[name].send(f"early {name}")
+                ana, bob = peers["ana"], peers["bob"]
+                for peer, other in ((ana, "bob"), (bob, "ana")):
+                    peer.expect(rf"\* {other} joined")
+                    peer.expect(rf"\[\d\d:\d\d\] {other}: early {other}")
+                    peer.send("/who")
+                    peer.expect(rf"\* here: \w+ \(you\), {other}")
+                viewer = Viewer(self, PORT)
+                viewer.expect("Who: ana, bob")
+                viewer.kill()
+                ana.send("hi bob")
+                bob.expect(r"\[\d\d:\d\d\] ana: hi bob")
+                bob.send("hi ana žluť")
+                ana.expect(r"\[\d\d:\d\d\] bob: hi ana žluť")
+                ana.send("/react 🎉")
+                bob.expect(r'\* ana reacted 🎉 to bob: "hi ana žluť"  🎉 1')
+                bob.send("/react 👍")
+                ana.expect(r'\* bob reacted 👍 to ana: "hi bob"  👍 1')
+                bob.send("/react 👍")
+                ana.expect(r'\* bob took back 👍 from ana: "hi bob"')
+                self.quit(bob)
+                ana.expect(r"\* bob left")
+                self.assertFalse([line for line in ana.lines if "found a peer" in line], ana.lines)
+                self.quit(ana)
+
+    @unittest.skipIf(WINDOWS, "the test can't block a port there")
+    def test_no_message_is_lost_or_doubled_once_a_blocked_peer_can_be_reached(self):
+        ana, bob = Peer(self, "ana", PORT), blocked_peer(self, "bob", PORT + 1)
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+        bob.unblock()
+        # Longer than ana waits before the next attempt to connect.
+        for i in range(400):
+            bob.send(f"n{i}")
+            time.sleep(0.1)
+        ana.expect(r"\[\d\d:\d\d\] bob: n399")
+        self.assertEqual([line.rpartition(" ")[2] for line in ana.lines if "bob: n" in line],
+                         [f"n{i}" for i in range(400)])
+        bob.send("/share")
+        # Seen only with a connection.
+        ana.expect(r"\* bob is sharing .*")
+        self.assertEqual(sum(line.endswith((" joined", " left")) for line in ana.lines + bob.lines), 2)
+        self.quit(bob)
+        ana.expect(r"\* bob left")
+        self.quit(ana)
+
+    @unittest.skipIf(WINDOWS, "the test can't block a port there")
+    def test_killed_blocked_peer_leaves(self):
+        ana, bob = Peer(self, "ana", PORT), blocked_peer(self, "bob", PORT + 1)
         ana.expect(r"\* bob joined")
-        bob.expect(r"\* found a peer at .*")
+        bob.kill()
+        time.sleep(5)
+        ana.expect(r"\* bob left")
+        self.quit(ana)
+
+    @unittest.skipIf(WINDOWS, "the test can't block a port there")
+    def test_blocked_peer_that_finds_nobody(self):
+        ana, bob = Peer(self, "ana", PORT), blocked_peer(self, "bob", PORT + 1, "--no-discovery")
+        ana.expect(rf"\* found a peer at \S+ but can't connect, a firewall there may be blocking port {PORT + 1}; "
+                   "they can /update and /connect to you instead")
+        time.sleep(5)
+        bob.send(f"/connect 127.0.0.1:{PORT}")
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
         self.assertEqual(sum("found a peer" in line for line in ana.lines), 1, ana.lines)
         self.quit(ana, bob)
 
     def test_reactions(self):
-        ana, bob, cyn = (Peer(self, name, PORT + i, "--no-discovery") for i, name in enumerate(["ana", "bob", "cyn"]))
+        ana, bob = Peer(self, "ana", PORT, "--no-discovery"), Peer(self, "bob", PORT + 1, "--no-discovery")
+        cyn = old_peer(self, "cyn", PORT + 2, "--no-discovery")
         for peer in (ana, bob, cyn):
             peer.expect(r"\* commands: .*")
         ana.send(f"/connect 127.0.0.1:{PORT + 1}")

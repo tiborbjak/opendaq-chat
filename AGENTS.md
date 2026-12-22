@@ -115,8 +115,8 @@ Tell them:
 ## If something goes wrong
 
 - **`import opendaq` fails on Windows with `DLL load failed`:** the Microsoft Visual C++ Redistributable (x64) is probably missing or too old. Ask, then install the current one: `winget install Microsoft.VCRedist.2015+.x64`.
-- **The others don't show up:** both sides need the same version of the app and the same network, not a guest network or a VPN. On Windows, check that the firewall allows this `.venv`'s Python on the current network type; macOS may ask for access to the local network. Multicast (mDNS, UDP port 5353) is often blocked. Then **both** sides run `/connect <the other's address>`, because one connection carries messages one way only.
-- **`/connect` fails too, or the app says that it found a peer but can't connect:** a firewall on the other computer is probably blocking the TCP port in its app's first line, 7420 by default. See below for Windows.
+- **The others don't show up:** both sides need the same version of the app and the same network, not a guest network or a VPN. On Windows, check that the firewall allows this `.venv`'s Python on the current network type; macOS may ask for access to the local network. Multicast (mDNS, UDP port 5353) is often blocked. Then one side runs `/connect <the other's address>`. If one of them has a firewall, that is the side to run it on.
+- **`/connect` fails too, or the app says that it found a peer but can't connect:** a firewall on the other computer is probably blocking the TCP port in its app's first line, 7420 by default. That only matters if the other side can't connect either: both need the newest version (`/update`), and then the blocked side can try `/connect <address>`. If both are blocked, open the port on one of them, as below for Windows.
 - **The app freezes for about 10 seconds while someone joins:** a known openDAQ bug, when two peers fetch each other's history at the same moment. It recovers by itself.
 - **Anything else:** the first line the app prints names its log file. These lines in it are harmless: module version, branch or commit "mismatches", `Address already in use` when the app then moves on to the next port, and `Connection refused` when somebody leaves.
 
@@ -153,6 +153,9 @@ Do this only for the computer that can't be reached. **On a managed computer, IT
 - Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
 - `Chat`, `Send` and `Who` on the root device are for clients that aren't chat apps, such as openDAQ's GUI. `view.py` posts and updates in its own thread, because openDAQ's threads call `Send`. `History` is hidden there, but peers still find it.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
+- A connection carries messages from the device to the client. If a peer doesn't connect to me within 3 seconds after I connected to it, I deliver my messages by calling the function property `Deliver` of its device, until it does connect. Its `hears` says so: `delivering` lists the peers it has no connection to. Messages are numbered, so one that comes both ways is shown once.
+- Never let two peers deliver to each other: calling a remote function from Python blocks the whole app until the answer comes, so both would freeze for 10 seconds.
+- A property that peers write doesn't work as a way in: the permissions forbid it, so that peers can't change my device.
 - A reaction names its message by the author's serial and time, and each receiver quotes its own copy. Taking it back is a message of its own (`took_back`), not a second reaction.
 - Only `TerminalScreen` writes to the terminal, and it remembers its last lines to change a message in place. It must know for certain which rows they take; otherwise it prints a separate line.
 - `tests/test_inline.py` checks what GNU screen shows, and is skipped where `screen` isn't installed.

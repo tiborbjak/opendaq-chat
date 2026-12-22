@@ -29,10 +29,14 @@ class Text(NamedTuple):
 
 
 class Hears(NamedTuple):
-    """The serial numbers of the peers that the sender receives messages from, and its version if it knows it."""
+    """The serial numbers of the peers that the sender receives messages from, and its version if it knows it.
+
+    Those in `delivering` have to deliver them, as the sender isn't connected to them.
+    """
 
     serials: list
     version: int | None = None
+    delivering: list = []
 
 
 class Reaction(NamedTuple):
@@ -42,6 +46,15 @@ class Reaction(NamedTuple):
     serial: str
     time: float
     removed: bool = False
+
+
+class Delivery(NamedTuple):
+    """What a peer passes to the `Deliver` function of another: one of its messages as sent, or its history."""
+
+    serial: str
+    name: str
+    message: bytes | None = None
+    history: str | None = None
 
 
 def clean(text):
@@ -63,8 +76,10 @@ def fits(text):
     return len(encode(text, 0)) <= MAX_MESSAGE_BYTES - 100
 
 
-def encode_hears(serials, version=None):
+def encode_hears(serials, version=None, delivering=()):
     message = {"hears": serials}
+    if delivering:
+        message["delivering"] = delivering
     if version is not None:
         message["version"] = version
     return json.dumps(message).encode()
@@ -73,6 +88,35 @@ def encode_hears(serials, version=None):
 def encode_reaction(reaction):
     kind = "took_back" if reaction.removed else "reaction"
     return json.dumps({kind: reaction.emoji, "serial": reaction.serial, "time": reaction.time}).encode()
+
+
+def add_number(data, number):
+    """Returns the encoded message with a number, by which a receiver can tell when it gets the message twice."""
+    return json.dumps({**json.loads(data), "number": number}, ensure_ascii=False).encode()
+
+
+def read_number(data):
+    """Returns the number in a valid message, or None if it has none."""
+    number = json.loads(data).get("number")
+    return number if type(number) is int else None
+
+
+def encode_delivery(delivery):
+    content = {"history": delivery.history} if delivery.message is None else {"message": delivery.message.decode()}
+    return json.dumps({"serial": delivery.serial, "name": delivery.name, **content}, ensure_ascii=False)
+
+
+def decode_delivery(data):
+    """Returns a Delivery with a printable name. Raises ValueError if it is malformed."""
+    try:
+        fields = json.loads(data)
+        serial, name, message, history = (fields.get(key) for key in ("serial", "name", "message", "history"))
+        content = history if message is None else message
+        if not is_serial(serial) or not isinstance(name, str) or not isinstance(content, str):
+            raise ValueError
+        return Delivery(serial, clean_name(name), None if message is None else message.encode(), history)
+    except (*MALFORMED, AttributeError) as error:
+        raise ValueError(f"malformed delivery: {type(error).__name__}") from None
 
 
 def is_serial(serial):
@@ -114,14 +158,15 @@ def decode(data):
     try:
         message = json.loads(data.decode())
         if "hears" in message:
-            serials = message["hears"]
-            if not isinstance(serials, list) or not all(isinstance(serial, str) for serial in serials):
-                raise TypeError
+            serials, delivering = message["hears"], message.get("delivering", [])
+            for each in (serials, delivering):
+                if not isinstance(each, list) or not all(isinstance(serial, str) for serial in each):
+                    raise TypeError
             version = message.get("version")
             # A bool is an int too.
             if version is not None and (type(version) is not int or not 0 < version <= MAX_VERSION):
                 raise ValueError
-            return Hears(serials, version)
+            return Hears(serials, version, delivering)
         for kind in ("reaction", "took_back"):
             if kind in message:
                 return read_reaction(message, kind)
