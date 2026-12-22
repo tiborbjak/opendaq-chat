@@ -13,7 +13,7 @@ The app itself is quick to install. The hard part is openDAQ: it needs the **3.5
 - When you start the app yourself, set `OPENDAQ_CHAT_ROOM` to a random value, so you don't show up in the real room.
 
 Commands are given for Linux and macOS, and for Windows in PowerShell.
-The app has only been run on Linux x86_64 so far. If the user is on anything else, tell them that they are the first to try it there. If something breaks, write them a short report to pass on: the system, the Python and openDAQ versions, the error and the app's log.
+The app has been run on Linux x86_64, and a user has confirmed that it also works on Windows. Nobody has tried it on macOS yet. If the user is on macOS or another system, tell them that they are the first to try it there. If something breaks, write them a short report to pass on: the system, the Python and openDAQ versions, the error and the app's log.
 
 ## 1. Find Python and openDAQ
 
