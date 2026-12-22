@@ -60,6 +60,12 @@ def chat(app):
             app.screen.notice("that didn't work, see the log")
 
 
+def restart_arguments(arguments, fixed_port, port, sound):
+    """Returns the arguments to start the app again with the same port and the sound on or off."""
+    kept = [argument for argument in arguments if argument not in ("--sound", "--no-sound")]
+    return kept + ([] if fixed_port else ["--port", str(port)]) + ["--sound" if sound else "--no-sound"]
+
+
 def run():
     parser = argparse.ArgumentParser(prog="opendaq-chat", description="Chat with everyone on the local network.")
     parser.add_argument("--name", required=True, help="the name others see")
@@ -103,9 +109,5 @@ def run():
     if result == RESTART:
         room.disconnect()
         server.stop()
-        arguments = sys.argv[1:] + ([] if args.port else ["--port", str(server.port)])
-        if screen.sound != args.sound:
-            # The last one counts.
-            arguments.append("--sound" if screen.sound else "--no-sound")
-        return restart(arguments)
+        return restart(restart_arguments(sys.argv[1:], args.port, server.port, screen.sound))
     return 0

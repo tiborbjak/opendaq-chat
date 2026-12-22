@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
 
-from opendaq_chat.cli import handle_line
+from opendaq_chat.cli import handle_line, restart_arguments
 from opendaq_chat.commands import COMMANDS, LEAVE, command, hint
 from opendaq_chat.history import MAX_EMOJI, History
 
@@ -75,3 +75,11 @@ class CommandsTest(unittest.TestCase):
             handle_line(self.app, f"/react {chr(0x1F600 + n)}")
         self.assertEqual(len(self.sent), MAX_EMOJI)
         self.assertEqual(self.notices[-1], "that message can't take more reactions")
+
+
+class RestartTest(unittest.TestCase):
+    def test_arguments_do_not_grow(self):
+        arguments = ["--name", "ana"]
+        for sound, flag in ((False, "--no-sound"), (True, "--sound"), (True, "--sound"), (False, "--no-sound")):
+            arguments = restart_arguments(arguments, "--port" in arguments, 7430, sound)
+            self.assertEqual(arguments, ["--name", "ana", "--port", "7430", flag])
