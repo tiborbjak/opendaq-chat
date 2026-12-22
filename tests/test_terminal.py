@@ -1,0 +1,87 @@
+"""Runs a peer in a real terminal, next to one that uses pipes."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+if sys.platform == "win32":
+    raise unittest.SkipTest("needs a Unix terminal")
+
+import fcntl
+import pty
+import termios
+
+from test_app import PORT, ROOM, TIMEOUT, Peer
+
+
+class TerminalPeer:
+    def __init__(self, test, name, port):
+        logs = tempfile.TemporaryDirectory()
+        test.addCleanup(logs.cleanup)
+        env = {**os.environ, "OPENDAQ_CHAT_ROOM": ROOM, "TMPDIR": logs.name, "TERM": "xterm", "PROMPT_TOOLKIT_NO_CPR": "1"}
+        self._master, slave = pty.openpty()
+        # The controlling terminal is what turns a typed Ctrl+C into a signal.
+        self._process = subprocess.Popen(
+            [sys.executable, "-m", "opendaq_chat", "--name", name, "--port", str(port)], env=env, stdin=slave,
+            stdout=slave, stderr=slave, start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+        os.close(slave)
+        self.output = ""
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+        test.addCleanup(self._clean_up)
+
+    def _read(self):
+        try:
+            while data := os.read(self._master, 65536):
+                self.output += data.decode(errors="replace")
+        except OSError:  # Linux reports the closed terminal this way
+            pass
+
+    def _clean_up(self):
+        self._process.kill()
+        self._process.wait()
+        self._reader.join(TIMEOUT)
+        os.close(self._master)
+
+    def type(self, text):
+        os.write(self._master, text.encode())
+
+    def expect(self, pattern):
+        deadline = time.monotonic() + TIMEOUT
+        while not re.search(pattern, self.output):
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no {pattern!r} in {self.output!r}")
+            time.sleep(0.02)
+
+    def exit_code(self):
+        return self._process.wait(TIMEOUT)
+
+
+class TerminalTest(unittest.TestCase):
+    def test_incoming_message_keeps_the_typed_line(self):
+        ana, bob = TerminalPeer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        ana.expect("bob joined")
+        bob.expect(r"\* ana joined")
+        ana.type("half ty")
+        ana.expect("half ty")
+        bob.send("sorry to interrupt")
+        ana.expect("sorry to interrupt[^>]*> half ty")
+        ana.type("ped\r")
+        bob.expect(r"\[\d\d:\d\d\] ana: half typed")
+        ana.expect(r"\[\d\d:\d\d\] \x1b\[\d+mana\x1b\[0m: half typed")
+        ana.type("\x04")
+        self.assertEqual(ana.exit_code(), 0, ana.output)
+        bob.expect(r"\* ana left")
+
+    def test_ctrl_c(self):
+        for delay in (0.3, 0.6, 1, 2):
+            with self.subTest(delay=delay):
+                peer = TerminalPeer(self, "ana", PORT)
+                time.sleep(delay)
+                peer.type("\x03")
+                self.assertEqual(peer.exit_code(), 0, peer.output)
+                self.assertNotIn("Traceback", peer.output)

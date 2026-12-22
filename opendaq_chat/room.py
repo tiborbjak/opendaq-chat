@@ -56,11 +56,11 @@ def client_instance(log_sink):
 class Room:
     """Runs two threads: one adds and removes devices, which can block, the other receives messages."""
 
-    def __init__(self, instance, room, serial, show, discovery):
+    def __init__(self, instance, room, serial, screen, discovery):
         self._instance = instance
         self._room = room
         self._serial = serial
-        self._show = show
+        self._screen = screen
         self._discovery = discovery
         self._peers = {}
         self._tasks = queue.Queue()
@@ -82,7 +82,7 @@ class Room:
     def close(self):
         self._closing.set()
         self._tasks.put(lambda: None)
-        for thread in self._threads:
+        for thread in filter(threading.Thread.is_alive, self._threads):
             thread.join(CLOSE_TIMEOUT)
 
     def _manage(self):
@@ -117,11 +117,11 @@ class Room:
         try:
             self._add(f"daq.nd://{address}")
         except NotAPeer as error:
-            self._show(f"* {address}: {error}")
+            self._screen.notice(f"{address}: {error}")
         except Exception as error:
             log.exception("could not connect to %s", address)
             duplicate = "already exists" in str(error)
-            self._show(f"* {address}: already connected" if duplicate else f"* could not connect to {address}")
+            self._screen.notice(f"{address}: already connected" if duplicate else f"could not connect to {address}")
 
     def _add(self, connection_string):
         device = self._instance.add_device(connection_string)
@@ -140,7 +140,7 @@ class Room:
         except Exception:
             self._remove(device)
             raise
-        self._show(f"* {peer.name} joined")
+        self._screen.notice(f"{peer.name} joined")
         self._peers[serial] = peer
 
     def _remove(self, device):
@@ -167,11 +167,11 @@ class Room:
             except ValueError as error:
                 log.warning("message from %r skipped: %s", peer.name, error)
                 continue
-            self._show(f"[{time:%H:%M}] {peer.name}: {text}")
+            self._screen.message(time, peer.name, text)
         if not connected:
             self._drop(peer)
 
     def _drop(self, peer):
         if self._peers.pop(peer.serial, None):
             self._tasks.put(lambda: self._remove(peer.device))
-            self._show(f"* {peer.name} left")
+            self._screen.notice(f"{peer.name} left")

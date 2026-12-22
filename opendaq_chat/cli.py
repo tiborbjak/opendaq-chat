@@ -4,29 +4,20 @@ import os
 import signal
 import sys
 import tempfile
-import threading
 import uuid
+from datetime import datetime
 
 import opendaq as daq
 
 from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
 from .room import Room, client_instance
 from .server import Server
+from .ui import open_screen
 
 PORTS_TO_TRY = 20
-HELP = "* commands: /who, /connect <host[:port]>, /quit"
+HELP = "commands: /who, /connect <host[:port]>, /quit"
 
 log = logging.getLogger("opendaq_chat")
-print_lock = threading.Lock()
-
-
-def show(line):
-    """Never raises, so a closed terminal can't stop the threads that call it."""
-    try:
-        with print_lock:
-            print(line, flush=True)
-    except Exception:
-        log.exception("could not print")
 
 
 def room_id():
@@ -43,42 +34,40 @@ def open_log():
     return path, daq.BasicFileLoggerSink(path)
 
 
-def handle_line(line, name, server, room):
+def handle_line(line, name, screen, server, room):
     """Returns False when the user wants to quit."""
-    line = line.strip()
+    line = clean(line).strip()
     command, _, argument = line.partition(" ")
     if command == "/quit":
         return False
     if command == "/who":
-        show("* here: " + ", ".join([f"{name} (you)", *room.names()]))
+        screen.notice("here: " + ", ".join([f"{name} (you)", *room.names()]))
     elif command == "/connect":
         try:
             room.connect(argument.strip())
         except ValueError as error:
-            show(f"* {error}")
+            screen.notice(str(error))
     elif line.startswith("/"):
-        show(HELP)
+        screen.notice(HELP)
     elif len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
-        show("* message too long, not sent")
+        screen.notice("message too long, not sent")
     elif line:
         server.send(line)
+        screen.own_message(datetime.now(), name, line)
     return True
 
 
-def chat(name, server, room):
-    try:
-        for line in sys.stdin:
-            try:
-                if not handle_line(line, name, server, room):
-                    return
-            except Exception:
-                log.exception("could not handle the line")
-                show("* that didn't work, see the log")
-    except KeyboardInterrupt:
-        pass
+def chat(name, screen, server, room):
+    for line in screen.lines():
+        try:
+            if not handle_line(line, name, screen, server, room):
+                return
+        except Exception:
+            log.exception("could not handle the line")
+            screen.notice("that didn't work, see the log")
 
 
-def main():
+def run():
     parser = argparse.ArgumentParser(prog="opendaq-chat", description="Chat with everyone on the local network.")
     parser.add_argument("--name", required=True, help="the name others see")
     parser.add_argument("--port", type=int, help=f"port to serve on (default: the first free one from {DEFAULT_PORT} up)")
@@ -100,13 +89,16 @@ def main():
         log.exception("could not start the server")
         where = f"port {args.port}" if args.port else f"any port from {ports[0]} to {ports[-1]}"
         sys.exit(f"opendaq-chat: can't serve on {where}: {clean(str(error))}")
-    room = Room(client_instance(log_sink), room_id(), serial, show, discovery)
-    room.start()
-    show(f"* you are {name}, on port {server.port}, log in {log_path}")
-    show(HELP)
-
-    chat(name, server, room)
-
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    room.close()
+    with open_screen() as screen:
+        room = Room(client_instance(log_sink), room_id(), serial, screen, discovery)
+        try:
+            screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
+            screen.notice(HELP)
+            room.start()
+            chat(name, screen, server, room)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            room.close()
     return 0
