@@ -8,6 +8,10 @@ Each peer is an openDAQ device, and its messages are the samples of a streamed s
 
 ## Install
 
+**The easy way:** clone this repository, open the folder in Claude Code or another coding agent, and ask "how do I run this?". It follows [AGENTS.md](AGENTS.md) and does the setup for you.
+
+By hand on Linux; [AGENTS.md](AGENTS.md) has the Windows commands:
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install <the openDAQ 3.50 wheel for your Python version>.whl

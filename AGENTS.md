@@ -1,0 +1,135 @@
+# AGENTS.md
+
+`opendaq-chat` is a small peer-to-peer message room for the terminal, in Python on openDAQ.
+There are two parts here: how to get it running for someone, and rules for changing the code.
+
+# Getting it running for the user
+
+When the user asks how to run this, do the setup for them and leave only the chatting to them.
+The app itself is quick to install. The hard part is openDAQ: it needs the **3.50 release candidate with Python bindings**, which is not on PyPI.
+
+- **Ask before you** download openDAQ (up to 460 MB), install Python or system packages, change a firewall, or change anything outside this folder.
+- Put everything in a `.venv` in this folder. Never install into or upgrade an environment the user already has.
+- When you start the app yourself, set `OPENDAQ_CHAT_ROOM` to a random value, so you don't show up in the real room.
+
+Commands are given for Linux and macOS, and for Windows in PowerShell.
+The app has only been run on Linux x86_64 so far. If the user is on anything else, tell them that they are the first to try it there. If something breaks, write them a short report to pass on: the system, the Python and openDAQ versions, the error and the app's log.
+
+## 1. Find Python and openDAQ
+
+See which Python versions are installed: `py -0p` on Windows (or `python --version` without the launcher), `ls /usr/bin/python3*` and `python3 --version` elsewhere. The app needs **3.10 or newer**.
+
+Then ask: "Do you already have openDAQ 3.50 with Python bindings, as a wheel, in a Python environment or as a source build? If so, where?"
+If they don't know, offer to look. Search this folder and their usual project and download folders, not the whole disk.
+
+| Look for | It is |
+|---|---|
+| `opendaq-*.whl` | a wheel |
+| `opendaq-*.dist-info` in a `site-packages` folder | an installed package |
+| `opendaq.cp*.pyd` (Windows) or `opendaq.cpython-*.so` in a `build/.../bin` folder | a source build with Python bindings |
+
+**The version must be 3.49.0rc or newer.** The 3.50 candidate calls itself `3.49.0rc` (pip also writes `3.49.0rc0`), and `3.51.0dev` is newer still.
+Anything older doesn't work, including 3.40.x from PyPI and `3.41.0dev` builds. Don't lower the requirement in `pyproject.toml` to get around this.
+The version is in the wheel's file name, in the name of the `dist-info` folder, or in `opendaq_version` at the root of the source tree.
+
+**It only works with the Python version it was made for:** `cp312` or `cpython-312` means Python 3.12.
+If several match, take the newest openDAQ, then the newest Python. If none matches an installed Python, get a wheel for one that is installed, or offer to install the matching Python.
+
+## 2. If there is no openDAQ 3.50, download it
+
+First check whether 3.50 has been released: `pip index versions opendaq --pre`. If it lists 3.49.0rc0 or newer, `pip install --pre opendaq` replaces the wheel in step 3.
+
+Otherwise get the wheels from openDAQ's CI. Each download holds one wheel per Python version, 3.9 to 3.15. Tell the user the size and ask first.
+
+```
+gh run download 51015329094 -R openDAQ/openDAQ -n opendaq-3.49.0rc-python-wheels-<platform> -D wheels
+```
+
+`<platform>` is `windows` (232 MB), `linux-x86_64`, `linux-arm64` or `macos-x86_64` (about 440 MB).
+For Apple silicon, use run `51015674405` and the name `opendaq-3.51.0-7f8ad87-python-wheels-macos-arm64`, a newer build from `main`.
+
+- **No GitHub CLI, or not signed in** (`gh auth status`): the user can download the same file in a browser, signed in to GitHub, under *Artifacts* on https://github.com/openDAQ/openDAQ/actions/runs/51015329094. Or offer to install `gh` (`winget install GitHub.cli`); the user then runs `gh auth login` themselves.
+- **After 2026-12-29** these files have expired. Take the newest successful run instead, and look up what its wheels are called:
+  ```
+  gh run list -R openDAQ/openDAQ --workflow "Build openDAQ packages" --status success --limit 5
+  gh api "repos/openDAQ/openDAQ/actions/runs/<id>/artifacts?per_page=100" --jq ".artifacts[].name"
+  ```
+
+## 3. Create the environment and install
+
+With a wheel, using the Python version that matches it (3.12 here):
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install path/to/opendaq-3.49.0rc-cp312-cp312-<platform>.whl
+.venv/bin/pip install -e .
+.venv/bin/python -c "import opendaq; print(opendaq.__version__)"
+.venv/bin/python -m unittest discover tests
+```
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install path\to\opendaq-3.49.0rc-cp312-cp312-win_amd64.whl
+.venv\Scripts\pip install -e .
+.venv\Scripts\python -c "import opendaq; print(opendaq.__version__)"
+.venv\Scripts\python -m unittest discover tests
+```
+
+pip also downloads about 20 MB from PyPI. On Debian and Ubuntu, `venv` may need the `python3-venv` package.
+The tests take about a minute and start real peers on this machine, in a private room. On Windows, some are skipped, and **Windows Firewall may ask** whether Python may use the network. Tell the user before you run them, and that they should allow it for private networks.
+
+If openDAQ isn't a wheel yet, do one of these instead of the first `pip install`:
+
+- **Installed in another environment:** copy the `opendaq` and `opendaq-<version>.dist-info` folders from its `site-packages` into the one in `.venv`, then `pip install numpy`. The package is self-contained.
+- **A source build:** make a wheel with openDAQ's own script and install that. `--build-dir` is the folder that contains `bin`; on Windows, pass `--lib-dir` too if the files are in a subfolder such as `bin\Release`. The build must include the native streaming client and server modules.
+  ```bash
+  .venv/bin/pip install pybind11-stubgen numpy
+  PATH="$PWD/.venv/bin:$PATH" .venv/bin/python <openDAQ>/bindings/python/package/build_pip.py --build-dir <openDAQ>/build/<...> --stage-dir "$PWD/.opendaq-wheel/packages"
+  ```
+  ```powershell
+  .venv\Scripts\pip install pybind11-stubgen numpy
+  $env:PATH = "$PWD\.venv\Scripts;$env:PATH"
+  .venv\Scripts\python <openDAQ>\bindings\python\package\build_pip.py --build-dir <openDAQ>\build\<...> --stage-dir "$PWD\.opendaq-wheel\packages"
+  ```
+
+## 4. Hand over
+
+The app is interactive, so the user runs it in their own terminal. On Windows, that should be Windows Terminal.
+Ask what name they want, and give them the command with the **full path**, so it works from any folder:
+
+```bash
+/full/path/to/opendaq-chat/.venv/bin/opendaq-chat --name <name>
+```
+```powershell
+& "C:\full\path\to\opendaq-chat\.venv\Scripts\opendaq-chat.exe" --name <name>
+```
+
+Tell them:
+- Everyone on the same local network who runs it is in the same room.
+- To try it alone, open a second terminal and use another name. **On Windows, also give the second one `--port 7421`**, because openDAQ doesn't notice there that the first one already uses the port.
+- `* ana joined` appears a few seconds after ana starts. Messages sent before that don't reach her.
+- **Anyone on the network can join, read everything and pick any name.** Nothing is encrypted.
+- `/who` lists who is here and `/quit` leaves.
+- If they move the folder, `.venv` has to be made again.
+
+## If something goes wrong
+
+- **`import opendaq` fails on Windows with `DLL load failed`:** the Microsoft Visual C++ Redistributable (x64) is probably missing or too old. Ask, then install the current one: `winget install Microsoft.VCRedist.2015+.x64`.
+- **The others don't show up:** both sides need the same version of the app and the same network, not a guest network or a VPN. On Windows, check that the firewall allows this `.venv`'s Python on the current network type; macOS may ask for access to the local network. Multicast (mDNS, UDP port 5353) is often blocked. Then **both** sides run `/connect <the other's address>`, because one connection carries messages one way only.
+- **`/connect` fails too:** a firewall is probably blocking the TCP port in the app's first line, 7420 by default.
+- **Anything else:** the first line the app prints names its log file. These lines in it are harmless: module version, branch or commit "mismatches", `Address already in use` when the app then moves on to the next port, and `Connection refused` when somebody leaves.
+
+# Changing the code
+
+- **Target openDAQ 3.50 only, and don't work around its bugs.** Use the API as intended. If openDAQ misbehaves, report it with a small reproduction and don't loosen a test to hide it.
+- **Never connect to a device that isn't a chat peer.** There may be real measurement devices on the network. Discovery connects only to devices whose manufacturer is exactly the room's id. Never loosen that check, not even for a test.
+- **Tests and experiments always use a random `OPENDAQ_CHAT_ROOM`**, so they stay out of the real room.
+- **Everything a peer sends is untrusted.** Validate it, and clean it before it reaches the terminal or the log.
+- **3.50 allows only one thread at a time to send on a signal**, so all sending goes through the lock in `server.py`.
+- Each app runs two openDAQ instances, one that serves my `outbox` and one that connects to the peers. With one instance, peers would see each other nested in my device tree.
+- On Windows, openDAQ can serve on a port that is already taken, so the app can't move on to the next one there. The two tests for that are skipped.
+- Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
+- "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
+- Keep it small. Comments only say what the code can't.
+- Commit messages are one line, without agent attribution. Never push.
+
+`OPENDAQ_CHAT_TEST_PORT` moves the ports the tests use, so several runs can go side by side.
