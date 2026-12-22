@@ -220,8 +220,10 @@ class Room:
                 self._update_hears_me(peer, self._serial in message.serials)
                 self._check_version(peer, message.version)
             elif isinstance(message, Reaction):
-                entry = self._history.find(message.serial, message.time)
-                self._screen.reaction(describe_reaction(peer.name, message.emoji, entry))
+                entry, changed = self._history.react(peer.serial, message)
+                if changed or entry is None:
+                    show = self._screen.notice if message.removed else self._screen.reaction
+                    show(describe_reaction(peer.name, message, entry))
             elif self._history.add(peer.serial, peer.name, *message):
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:

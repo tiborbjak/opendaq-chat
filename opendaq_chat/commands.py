@@ -67,7 +67,7 @@ def show_history(app, argument):
         app.screen.notice("nothing has been said yet")
 
 
-@command("/react <emoji> [n]", "react to the last message from someone else, or to the n-th last")
+@command("/react <emoji> [n]", "react to the last or n-th last message from someone else, or take it back")
 def react(app, argument):
     name, _, count = argument.partition(" ")
     emoji, count = replace_names(name), count.strip() or "1"
@@ -80,8 +80,13 @@ def react(app, argument):
                           else "there is no message from someone else yet")
         return
     entry = entries[-int(count)]
-    app.server.send_reaction(Reaction(emoji, entry.serial, entry.time))
-    app.screen.notice(describe_reaction(app.name, emoji, entry))
+    mine = app.server.serial
+    reaction = Reaction(emoji, entry.serial, entry.time, removed=mine in entry.reactions.get(emoji, ()))
+    if not app.history.react(mine, reaction)[1]:
+        app.screen.notice("that message can't take more reactions")
+        return
+    app.server.send_reaction(reaction)
+    app.screen.notice(describe_reaction(app.name, reaction, entry))
     app.room.warn_if_alone()
 
 

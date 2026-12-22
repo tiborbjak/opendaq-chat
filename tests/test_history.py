@@ -3,8 +3,8 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.history import MAX_BYTES, MAX_ENTRIES, MAX_SHOWN, History, describe_reaction
-from opendaq_chat.messages import MAX_CLOCK_DIFFERENCE
+from opendaq_chat.history import MAX_BYTES, MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History, describe_reaction
+from opendaq_chat.messages import MAX_CLOCK_DIFFERENCE, Reaction
 
 NOW = time.time()
 
@@ -19,6 +19,15 @@ def history(*messages):
     for each in messages:
         result.add(*each)
     return result
+
+
+def react(target, n, emoji, who, removed=False, serial="a"):
+    """Reacts to the n-th message. Returns whether that changed anything."""
+    return target.react(who, Reaction(emoji, serial, message(n)[2].timestamp(), removed))[1]
+
+
+def reactions(target):
+    return [{emoji: "".join(who) for emoji, who in entry.reactions.items()} for entry in target.last(MAX_ENTRIES)]
 
 
 def texts(entries):
@@ -58,8 +67,74 @@ class HistoryTest(unittest.TestCase):
         for (serial, _, sent, _), quoted in ((message(1), 'name of a: "hi"'),
                                              (message(2, serial="b"), f'name of b: "{"x" * 39}…"'),
                                              (message(1, serial="b"), "an earlier message")):
-            entry = mine.find(serial, sent.timestamp())
-            self.assertEqual(describe_reaction("cyn", "👍", entry), f"cyn reacted 👍 to {quoted}")
+            reaction = Reaction("👍", serial, sent.timestamp())
+            entry, changed = mine.react("c", reaction)
+            self.assertEqual(changed, entry is not None)
+            self.assertEqual(describe_reaction("cyn", reaction, entry), f"cyn reacted 👍 to {quoted}")
+            self.assertEqual(describe_reaction("cyn", reaction._replace(removed=True), entry),
+                             f"cyn took back 👍 from {quoted}")
+
+    def test_reactions_are_added_once_and_taken_back(self):
+        mine = history(message(1), message(2))
+        self.assertTrue(react(mine, 1, "👍", "x"))
+        self.assertTrue(react(mine, 1, "🎉", "x"))
+        self.assertTrue(react(mine, 1, "👍", "y"))
+        self.assertFalse(react(mine, 1, "👍", "x"))
+        self.assertEqual(reactions(mine), [{"👍": "xy", "🎉": "x"}, {}])
+        self.assertTrue(react(mine, 1, "👍", "x", removed=True))
+        self.assertFalse(react(mine, 1, "👍", "x", removed=True))
+        self.assertFalse(react(mine, 1, "🎉", "y", removed=True))
+        self.assertEqual(reactions(mine), [{"👍": "y", "🎉": "x"}, {}])
+        react(mine, 1, "👍", "y", removed=True)
+        self.assertEqual(reactions(mine), [{"🎉": "x"}, {}])
+        self.assertFalse(react(mine, 3, "👍", "x"))
+
+    def test_merge_joins_reactions(self):
+        mine, peer = history(message(1)), history(message(1), message(2))
+        for target, n, emoji, who in ((mine, 1, "👍", "x"), (peer, 1, "🎉", "x"), (peer, 1, "👍", "y"),
+                                      (peer, 1, "👍", "x"), (peer, 2, "💪", "z")):
+            react(target, n, emoji, who)
+        self.assertEqual(texts(mine.merge(peer.dump())), ["text 2"])
+        self.assertEqual(reactions(mine), [{"👍": "xy", "🎉": "x"}, {"💪": "z"}])
+        mine.merge(history(message(1)).dump())
+        self.assertFalse(mine.add(*message(2)))
+        self.assertEqual(reactions(mine), [{"👍": "xy", "🎉": "x"}, {"💪": "z"}])
+
+    def test_reactions_are_capped(self):
+        many = [chr(0x1F600 + n) for n in range(MAX_EMOJI + 1)]
+        mine = history(message(1))
+        for emoji in many:
+            self.assertEqual(react(mine, 1, emoji, "x"), emoji != many[-1])
+        for n in range(1, MAX_REACTORS + 1):
+            self.assertEqual(react(mine, 1, many[0], f"y{n}"), n < MAX_REACTORS)
+
+        [entry] = json.loads(history(message(1)).dump())
+        entry["reactions"] = {emoji: [f"z{n}" for n in range(MAX_REACTORS + 1)] for emoji in many}
+        for target in (History(), mine):
+            target.merge(json.dumps([entry]))
+            self.assertEqual([len(who) for who in target.last(1)[0].reactions.values()], [MAX_REACTORS] * MAX_EMOJI)
+
+    def test_bad_reactions_are_skipped(self):
+        [entry] = json.loads(history(message(1)).dump())
+        good = {"👍": ["x"]}
+        for bad, kept in ((None, {}), (5, {}), ("👍", {}), (["👍"], {}),
+                          ({"👍👍": ["x"], "\x1b[2J": ["x"], "": ["x"], "🎉": [], **good}, {"👍": "x"}),
+                          ({"🎉": "xy", "💪": {"x": 1}, "🔥": None, "👀": 5, **good}, {"👍": "x"}),
+                          ({"👍": [5, None, ["x"], "", "\x1b", "\ud800", "x" * 65, "x", "x"]}, {"👍": "x"})):
+            with self.subTest(bad=str(bad)[:60]):
+                mine = History()
+                self.assertEqual(texts(mine.merge(json.dumps([{**entry, "reactions": bad}]))), ["text 1"])
+                self.assertEqual(reactions(mine), [kept])
+
+    def test_dump_drops_reactions_before_messages(self):
+        mine = history(*(message(n, "x" * 62000) for n in range(4)), message(4, "short"))
+        for n in range(5):
+            for i in range(MAX_REACTORS):
+                for emoji in "👍🎉💪":
+                    react(mine, n, emoji, f"{i:064}")
+        dump = mine.dump()
+        self.assertLessEqual(len(dump.encode()), MAX_BYTES)
+        self.assertEqual([len(item.get("reactions", ())) for item in json.loads(dump)], [0, 0, 0, 0, 3])
 
     def test_only_the_newest_are_kept(self):
         mine = history(*map(message, range(10, MAX_ENTRIES + 10)))

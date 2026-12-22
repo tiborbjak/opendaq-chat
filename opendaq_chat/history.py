@@ -1,21 +1,27 @@
 """The last messages of the room. What other peers return of it is untrusted."""
 import json
 import threading
-from typing import NamedTuple
+from dataclasses import dataclass, field, replace
 
-from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, clean_name, read_text
+from .emojis import is_emoji
+from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, clean_name, is_serial, read_text
 
 MAX_ENTRIES = 200
 MAX_BYTES = 256 * 1024
 MAX_SHOWN = 20
 MAX_QUOTED = 40
+MAX_EMOJI = 20
+MAX_REACTORS = 50
 
 
-class Entry(NamedTuple):
+@dataclass(frozen=True)
+class Entry:
     serial: str
     name: str
     time: float
     text: str
+    # The serial numbers of those who reacted, by emoji. Never changed in place, as other threads may be reading it.
+    reactions: dict = field(default_factory=dict, compare=False)
 
     @property
     def key(self):
@@ -30,12 +36,31 @@ def make_entry(serial, name, sent, text):
     return Entry(serial, clean_name(name), sent.timestamp(), text)
 
 
-def describe_reaction(name, emoji, entry):
+def read_reactions(reactions):
+    """Returns the valid ones of the reactions that a peer returned with an entry."""
+    if not isinstance(reactions, dict):
+        return {}
+    return join_reactions({}, {emoji: filter(is_serial, serials) for emoji, serials in reactions.items()
+                               if is_emoji(emoji) and isinstance(serials, list)})
+
+
+def join_reactions(reactions, more):
+    """Returns both together, as far as the limits allow."""
+    joined = dict(reactions)
+    for emoji, serials in more.items():
+        serials = tuple(dict.fromkeys([*joined.get(emoji, ()), *serials]))[:MAX_REACTORS]
+        if serials and (emoji in joined or len(joined) < MAX_EMOJI):
+            joined[emoji] = serials
+    return joined
+
+
+def describe_reaction(name, reaction, entry):
     """Returns what to show for a reaction to the entry, which is None if it isn't known here."""
+    done = f"{name} took back {reaction.emoji} from" if reaction.removed else f"{name} reacted {reaction.emoji} to"
     if entry is None:
-        return f"{name} reacted {emoji} to an earlier message"
+        return f"{done} an earlier message"
     text = entry.text if len(entry.text) <= MAX_QUOTED else entry.text[:MAX_QUOTED - 1] + "…"
-    return f'{name} reacted {emoji} to {entry.name}: "{text}"'
+    return f'{done} {entry.name}: "{text}"'
 
 
 def parse(data):
@@ -54,7 +79,7 @@ def parse(data):
             entry = make_entry(item["serial"], item["name"], *read_text(item))
         except MALFORMED:
             continue
-        entries[entry.key] = entry
+        entries[entry.key] = replace(entry, reactions=read_reactions(item.get("reactions")))
     return entries
 
 
@@ -73,6 +98,8 @@ class History:
         except MALFORMED:
             return True
         with self._lock:
+            if entry.key in self._entries:
+                entry = replace(entry, reactions=self._entries[entry.key].reactions)
             self._insert({entry.key: entry})
             return entry not in self._shown_by_merge
 
@@ -80,8 +107,11 @@ class History:
         """Adds what a peer returned. Returns the newest of the messages that weren't known, in time order."""
         entries = parse(data)
         with self._lock:
-            new = {key: entry for key, entry in entries.items() if key not in self._entries}
-            self._insert(new)
+            new = entries.keys() - self._entries.keys()
+            for key in entries.keys() - new:
+                mine = self._entries[key]
+                entries[key] = replace(mine, reactions=join_reactions(mine.reactions, entries[key].reactions))
+            self._insert(entries)
             shown = [entry for key, entry in self._entries.items() if key in new][-MAX_SHOWN:]
             self._shown_by_merge.intersection_update(self._entries.values())
             self._shown_by_merge.update(shown)
@@ -98,19 +128,41 @@ class History:
     def not_from(self, serial):
         return [entry for entry in self.last(MAX_ENTRIES) if entry.serial != serial]
 
-    def find(self, serial, time):
-        """Returns None if the message isn't here."""
-        return next((entry for entry in self.last(MAX_ENTRIES) if (entry.serial, entry.time) == (serial, time)),
-                    None)
+    def react(self, serial, reaction):
+        """Adds or removes the reaction of the peer with this serial number.
+
+        Returns the message, or None if it isn't here, and whether its reactions have changed.
+        """
+        with self._lock:
+            entry = next((entry for entry in self._entries.values()
+                          if (entry.serial, entry.time) == (reaction.serial, reaction.time)), None)
+            if entry is None:
+                return None, False
+            if reaction.removed:
+                left = {emoji: tuple(each for each in serials if (emoji, each) != (reaction.emoji, serial))
+                        for emoji, serials in entry.reactions.items()}
+                reactions = {emoji: serials for emoji, serials in left.items() if serials}
+            else:
+                reactions = join_reactions(entry.reactions, {reaction.emoji: [serial]})
+            self._entries[entry.key] = replace(entry, reactions=reactions)
+            return entry, reactions != entry.reactions
 
     def dump(self):
-        """Returns the newest entries that fit into MAX_BYTES, as JSON."""
+        """Returns the newest entries that fit into MAX_BYTES, as JSON, and as many of their reactions as still fit."""
         items = []
         size = 0
-        for entry in reversed(self.last(MAX_ENTRIES)):
-            item = json.dumps(entry._asdict(), ensure_ascii=False)
+        entries = self.last(MAX_ENTRIES)[::-1]
+        for entry in entries:
+            item = json.dumps({key: value for key, value in vars(entry).items() if key != "reactions"},
+                              ensure_ascii=False)
             size += len(item.encode()) + 2
             if size > MAX_BYTES:
                 break
             items.append(item)
+        for i, entry in enumerate(entries[:len(items)]):
+            with_reactions = json.dumps(vars(entry), ensure_ascii=False)
+            added = len(with_reactions.encode()) - len(items[i].encode())
+            if entry.reactions and size + added <= MAX_BYTES:
+                items[i] = with_reactions
+                size += added
         return f"[{', '.join(reversed(items))}]"

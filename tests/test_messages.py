@@ -30,6 +30,10 @@ class MessagesTest(unittest.TestCase):
         for emoji in ("👍", "👍🏽", "❤️", "👩‍👩‍👧", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"):
             reaction = Reaction(emoji, "a" * 32, datetime.now().timestamp())
             self.assertEqual(decode(encode_reaction(reaction)), reaction)
+            removal = reaction._replace(removed=True)
+            self.assertEqual(decode(encode_reaction(removal)), removal)
+            # Older versions would show it as a new one.
+            self.assertNotIn(b'"reaction"', encode_reaction(removal))
 
     def test_malformed_reactions_are_rejected(self):
         good = {"reaction": "👍", "serial": "a", "time": 1}
@@ -40,8 +44,10 @@ class MessagesTest(unittest.TestCase):
         missing = [{key: good[key] for key in good if key != left_out} for left_out in ("serial", "time")]
         self.assertEqual(decode(json.dumps(good).encode()), Reaction("👍", "a", 1))
         for bad in (*missing, *({**good, **change} for change in changes)):
-            with self.subTest(bad=str(bad)[:80]), self.assertRaises(ValueError):
-                decode(json.dumps(bad).encode())
+            for kind in ("reaction", "took_back"):
+                data = json.dumps(bad).replace('"reaction"', f'"{kind}"').encode()
+                with self.subTest(data=data[:80]), self.assertRaises(ValueError):
+                    decode(data)
 
     def test_control_characters_are_replaced(self):
         self.assertEqual(clean("a\x1b[2J\x07\x9b\u202e\u2028b\nc\td"), "a\ufffd[2J\ufffd\ufffd\ufffd\ufffdb c d")

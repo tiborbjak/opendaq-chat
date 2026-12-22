@@ -132,7 +132,7 @@ Tell them:
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
 - Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
-- A reaction names its message by the author's serial and time, and each receiver quotes its own copy. Reactions aren't kept in the history.
+- A reaction names its message by the author's serial and time, and each receiver quotes its own copy. Taking it back is a message of its own (`took_back`), not a second reaction.
 - **To add a command**, write a function in `commands.py` and put `@command(usage, help)` on it. The start-up hint and `/help` pick it up; add it to the table in `README.md` too.
 - **Never run `/update` against the real origin from a test.** `tests/test_update.py` uses a local one and a fake pip.
 - A peer's version is the number of commits in its clone, sent along with `hears`.

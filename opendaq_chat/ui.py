@@ -70,7 +70,8 @@ class PlainScreen:
     def _past(self, entry):
         time = datetime.fromtimestamp(entry.time)
         day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
-        return f"[{day}{time:%H:%M}] {self._name(entry.name)}: {entry.text}"
+        reactions = "".join(f"  {emoji} {len(serials)}" for emoji, serials in entry.reactions.items())
+        return f"[{day}{time:%H:%M}] {self._name(entry.name)}: {entry.text}{reactions}"
 
     def _print(self, line):
         """Never raises, so a closed terminal can't stop the threads that call it."""

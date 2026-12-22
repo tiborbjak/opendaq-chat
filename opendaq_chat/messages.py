@@ -36,11 +36,12 @@ class Hears(NamedTuple):
 
 
 class Reaction(NamedTuple):
-    """An emoji for the message with this author's serial number and time."""
+    """An emoji for the message with this author's serial number and time, or one that is taken back."""
 
     emoji: str
     serial: str
     time: float
+    removed: bool = False
 
 
 def clean(text):
@@ -65,27 +66,32 @@ def encode_hears(serials, version=None):
 
 
 def encode_reaction(reaction):
-    return json.dumps({"reaction": reaction.emoji, "serial": reaction.serial, "time": reaction.time}).encode()
+    kind = "took_back" if reaction.removed else "reaction"
+    return json.dumps({kind: reaction.emoji, "serial": reaction.serial, "time": reaction.time}).encode()
+
+
+def is_serial(serial):
+    return isinstance(serial, str) and 0 < len(serial) <= MAX_SERIAL_LENGTH and clean(serial) == serial
 
 
 def check_author(serial, sent):
     """Raises one of MALFORMED if no message can have this author's serial number and time."""
-    if not 0 < len(serial) <= MAX_SERIAL_LENGTH or clean(serial) != serial:
+    if not is_serial(serial):
         raise ValueError("not a serial number")
     # A time far in the future would keep a message at the end of the history.
     if not 0 <= sent.timestamp() <= time.time() + MAX_CLOCK_DIFFERENCE:
         raise ValueError("not a plausible time")
 
 
-def read_reaction(message):
+def read_reaction(message, kind):
     """Returns the Reaction in parsed JSON. Raises one of MALFORMED if there is none."""
-    emoji, serial, sent = message["reaction"], message["serial"], message["time"]
+    emoji, serial, sent = message[kind], message["serial"], message["time"]
     # A bool is an int too.
     if not is_emoji(emoji) or type(sent) not in (int, float):
         raise ValueError
     sent = datetime.fromtimestamp(sent)
     check_author(serial, sent)
-    return Reaction(emoji, serial, sent.timestamp())
+    return Reaction(emoji, serial, sent.timestamp(), kind == "took_back")
 
 
 def read_text(message):
@@ -111,8 +117,9 @@ def decode(data):
             if version is not None and (type(version) is not int or not 0 < version <= MAX_VERSION):
                 raise ValueError
             return Hears(serials, version)
-        if "reaction" in message:
-            return read_reaction(message)
+        for kind in ("reaction", "took_back"):
+            if kind in message:
+                return read_reaction(message, kind)
         return read_text(message)
     except MALFORMED as error:
         raise ValueError(f"malformed message: {type(error).__name__}") from None

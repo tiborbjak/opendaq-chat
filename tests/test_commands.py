@@ -5,14 +5,16 @@ from unittest import mock
 
 from opendaq_chat.cli import handle_line
 from opendaq_chat.commands import COMMANDS, LEAVE, command, hint
-from opendaq_chat.history import History
+from opendaq_chat.history import MAX_EMOJI, History
 
 
 class CommandsTest(unittest.TestCase):
     def setUp(self):
         self.notices = []
-        self.app = SimpleNamespace(screen=SimpleNamespace(notice=self.notices.append), history=History(),
-                                   server=SimpleNamespace(serial="me"))
+        self.sent = []
+        self.app = SimpleNamespace(name="ana", screen=SimpleNamespace(notice=self.notices.append), history=History(),
+                                   server=SimpleNamespace(serial="me", send_reaction=self.sent.append),
+                                   room=SimpleNamespace(warn_if_alone=lambda: None))
 
     def test_registering_is_all_a_command_needs(self):
         with mock.patch.dict(COMMANDS):
@@ -50,3 +52,18 @@ class CommandsTest(unittest.TestCase):
         handle_line(self.app, "/react 👍 2")
         self.assertEqual(self.notices, ["there is no message from someone else yet",
                                         "there aren't that many messages from someone else"])
+        self.assertEqual(self.sent, [])
+
+    def test_the_same_reaction_again_takes_it_back(self):
+        self.app.history.add("other", "bob", datetime.now(), "hi")
+        for _ in range(3):
+            handle_line(self.app, "/react 👍")
+        self.assertEqual([reaction.removed for reaction in self.sent], [False, True, False])
+        self.assertEqual(self.notices[1:], ['ana took back 👍 from bob: "hi"', 'ana reacted 👍 to bob: "hi"'])
+
+    def test_reaction_over_the_limit_is_not_sent(self):
+        self.app.history.add("other", "bob", datetime.now(), "hi")
+        for n in range(MAX_EMOJI + 1):
+            handle_line(self.app, f"/react {chr(0x1F600 + n)}")
+        self.assertEqual(len(self.sent), MAX_EMOJI)
+        self.assertEqual(self.notices[-1], "that message can't take more reactions")

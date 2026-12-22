@@ -263,11 +263,31 @@ class AppTest(unittest.TestCase):
             self.assertEqual(sum("reacted" in line for line in peer.lines), 4, peer.lines)
             self.assertNotIn("\a", "".join(peer.lines))
 
+        ana.send("/react ❤️")
+        ana.expect(r'\* ana took back ❤️ from cyn: "hi"')
+        bob.expect(r"\* ana took back ❤️ from an earlier message")
+        ana.send("/react 💪 3")
+        for peer in (ana, bob):
+            peer.expect(r'\* ana took back 💪 from bob: "first"')
+        ana.send("/react 🎉 3")
+        bob.expect(r'\* ana reacted 🎉 to bob: "first"')
+        bob.send("/react 👍 1")
+        ana.expect(r'\* bob reacted 👍 to ana: "mine"')
+        cyn.send(f"/connect 127.0.0.1:{PORT}")
+        for peer in (ana, cyn):
+            if peer is ana:
+                peer.send("/history")
+            peer.expect(r"\[\d\d:\d\d\] bob: first  🎉 1")
+            peer.expect(r"\[\d\d:\d\d\] bob: second x{40}  👍 1")
+            peer.expect(r"\[\d\d:\d\d\] ana: mine  🎉 1  👍 1")
+
         self.quit(bob)
         ana.expect(r"\* bob left")
+        self.quit(cyn)
+        ana.expect(r"\* cyn left")
         ana.send("/react 👍 2")
         ana.expect(r"\* nobody has joined yet, so this may not have reached anyone")
-        self.quit(ana, cyn)
+        self.quit(ana)
 
     def test_malformed_data_is_not_shown(self):
         entry = {"serial": "1", "name": "\x1b[1meve", "time": 0, "text": "old\x07"}
