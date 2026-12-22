@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
 
@@ -10,7 +11,8 @@ from opendaq_chat.history import History
 class CommandsTest(unittest.TestCase):
     def setUp(self):
         self.notices = []
-        self.app = SimpleNamespace(screen=SimpleNamespace(notice=self.notices.append), history=History())
+        self.app = SimpleNamespace(screen=SimpleNamespace(notice=self.notices.append), history=History(),
+                                   server=SimpleNamespace(serial="me"))
 
     def test_registering_is_all_a_command_needs(self):
         with mock.patch.dict(COMMANDS):
@@ -36,3 +38,15 @@ class CommandsTest(unittest.TestCase):
             handle_line(self.app, "/history" + argument)
         self.assertEqual(self.notices[:2], ["nothing has been said yet"] * 2)
         self.assertEqual([notice.partition(":")[0] for notice in self.notices[2:]], ["not a number of messages"] * 4)
+
+    def test_react_needs_one_emoji_and_a_message_from_someone_else(self):
+        for argument in ("", " tada", " :nosuchthing:", " 👍👍", " 👍 👍", " 👍 0", " 👍 1 2"):
+            handle_line(self.app, "/react" + argument)
+        self.assertEqual([notice.partition(" [n],")[0] for notice in self.notices], ["usage: /react <emoji>"] * 7)
+        self.notices.clear()
+        self.app.history.add("me", "ana", datetime.now(), "my own")
+        handle_line(self.app, "/react 👍")
+        self.app.history.add("other", "bob", datetime.now(), "hi")
+        handle_line(self.app, "/react 👍 2")
+        self.assertEqual(self.notices, ["there is no message from someone else yet",
+                                        "there aren't that many messages from someone else"])

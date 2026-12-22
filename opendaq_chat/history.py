@@ -1,16 +1,14 @@
 """The last messages of the room. What other peers return of it is untrusted."""
 import json
 import threading
-import time
 from typing import NamedTuple
 
-from .messages import MALFORMED, MAX_MESSAGE_BYTES, clean, clean_name, read_text
+from .messages import MALFORMED, MAX_MESSAGE_BYTES, check_author, clean_name, read_text
 
 MAX_ENTRIES = 200
 MAX_BYTES = 256 * 1024
-MAX_SERIAL_LENGTH = 64
-MAX_CLOCK_DIFFERENCE = 24 * 60 * 60
 MAX_SHOWN = 20
+MAX_QUOTED = 40
 
 
 class Entry(NamedTuple):
@@ -26,14 +24,18 @@ class Entry(NamedTuple):
 
 def make_entry(serial, name, sent, text):
     """Raises one of MALFORMED if the message can't be in the history."""
-    if not 0 < len(serial) <= MAX_SERIAL_LENGTH or clean(serial) != serial:
-        raise ValueError("not a serial number")
+    check_author(serial, sent)
     if len(text) > MAX_MESSAGE_BYTES:
         raise ValueError("text too long")
-    # A time far in the future would keep the entry at the end.
-    if not 0 <= sent.timestamp() <= time.time() + MAX_CLOCK_DIFFERENCE:
-        raise ValueError("not a plausible time")
     return Entry(serial, clean_name(name), sent.timestamp(), text)
+
+
+def describe_reaction(name, emoji, entry):
+    """Returns what to show for a reaction to the entry, which is None if it isn't known here."""
+    if entry is None:
+        return f"{name} reacted {emoji} to an earlier message"
+    text = entry.text if len(entry.text) <= MAX_QUOTED else entry.text[:MAX_QUOTED - 1] + "…"
+    return f'{name} reacted {emoji} to {entry.name}: "{text}"'
 
 
 def parse(data):
@@ -92,6 +94,14 @@ class History:
     def last(self, count):
         with self._lock:
             return list(self._entries.values())[-count:]
+
+    def not_from(self, serial):
+        return [entry for entry in self.last(MAX_ENTRIES) if entry.serial != serial]
+
+    def find(self, serial, time):
+        """Returns None if the message isn't here."""
+        return next((entry for entry in self.last(MAX_ENTRIES) if (entry.serial, entry.time) == (serial, time)),
+                    None)
 
     def dump(self):
         """Returns the newest entries that fit into MAX_BYTES, as JSON."""

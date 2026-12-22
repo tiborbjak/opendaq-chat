@@ -4,7 +4,7 @@ from datetime import datetime
 
 import opendaq as daq
 
-from .messages import encode, encode_hears
+from .messages import encode, encode_hears, encode_reaction
 
 
 class Server:
@@ -37,7 +37,7 @@ class Server:
         self._instance.root_device.set_property_value("History", daq.Function(lambda *args: daq.String(history.dump())))
 
         self._name = name
-        self._serial = serial
+        self.serial = serial
         self._history = history
         self._send_lock = threading.Lock()
         self.port, self._server = self._serve(ports)
@@ -63,12 +63,15 @@ class Server:
         """Returns the time that the message carries."""
         now = datetime.now()
         # Kept before it is sent, so a peer that connects in between doesn't miss it.
-        self._history.add(self._serial, self._name, now, text)
+        self._history.add(self.serial, self._name, now, text)
         self.send_bytes(encode(text, now.timestamp()))
         return now
 
     def send_hears(self, serials, version):
         self.send_bytes(encode_hears(serials, version))
+
+    def send_reaction(self, reaction):
+        self.send_bytes(encode_reaction(reaction))
 
     def send_bytes(self, data):
         packet = daq.DataPacket(self._descriptor, len(data), 0)

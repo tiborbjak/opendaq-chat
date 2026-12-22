@@ -230,6 +230,44 @@ class AppTest(unittest.TestCase):
         self.assertFalse([line for line in bob.lines if "can't hear" in line], bob.lines)
         self.quit(ana, bob, stranger)
 
+    def test_reactions(self):
+        ana, bob, cyn = (Peer(self, name, PORT + i, "--no-discovery") for i, name in enumerate(["ana", "bob", "cyn"]))
+        for peer in (ana, bob, cyn):
+            peer.expect(r"\* commands: .*")
+        ana.send(f"/connect 127.0.0.1:{PORT + 1}")
+        bob.send(f"/connect 127.0.0.1:{PORT}")
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+        for text in ("first", "second " + "x" * 40):
+            bob.send(text)
+            ana.expect(rf"\[\d\d:\d\d\] bob: {text}")
+        ana.send("mine")
+        bob.expect(r"\[\d\d:\d\d\] ana: mine")
+        ana.send("/react :thumbsup:")
+        ana.send("/react 💪 2")
+        bob.send("/react 🎉")
+        for peer in (ana, bob):
+            peer.expect(rf'\* ana reacted 👍 to bob: "second {"x" * 32}…"')
+            peer.expect(r'\* ana reacted 💪 to bob: "first"')
+            peer.expect(r'\* bob reacted 🎉 to ana: "mine"')
+
+        # Bob never hears cyn.
+        ana.send(f"/connect 127.0.0.1:{PORT + 2}")
+        ana.expect(r"\* connected to cyn, .*")
+        cyn.send("hi")
+        ana.expect(r"\[\d\d:\d\d\] cyn: hi")
+        ana.send("/react ❤️")
+        ana.expect(r'\* ana reacted ❤️ to cyn: "hi"')
+        bob.expect(r"\* ana reacted ❤️ to an earlier message")
+        for peer in (ana, bob):
+            self.assertEqual(sum("reacted" in line for line in peer.lines), 4, peer.lines)
+
+        self.quit(bob)
+        ana.expect(r"\* bob left")
+        ana.send("/react 👍 2")
+        ana.expect(r"\* nobody has joined yet, so this may not have reached anyone")
+        self.quit(ana, cyn)
+
     def test_malformed_data_is_not_shown(self):
         entry = {"serial": "1", "name": "\x1b[1meve", "time": 0, "text": "old\x07"}
         history = json.dumps([5, {**entry, "text": 5}, entry, {**entry, "time": 1e11}])
@@ -242,9 +280,14 @@ class AppTest(unittest.TestCase):
         ana.expect(r"\* connected to mal\ufffd\[31m lory, who can't hear you until .*")
         for data in (b"\xff\x00junk", b"{}", b'{"hears": [5]}', b'{"time": 0, "text": "\\u001b[2Jdone"}'):
             rogue.send(data.hex())
+        for emoji in ("\x1b[2J", "👍👍", "👍"):
+            rogue.send(json.dumps({"reaction": emoji, "serial": "2", "time": 0, "text": "fake"}).encode().hex())
+        ana.expect(r"\* mal\ufffd\[31m lory reacted 👍 to an earlier message")
         ana.expect(r"\[\d\d:\d\d\] mal\ufffd\[31m lory: \ufffd\[2Jdone")
         ana.expect(r"\[\d+-\d\d-\d\d \d\d:\d\d\] \ufffd\[1meve: old\ufffd")
         self.assertEqual(sum("lory:" in line or "eve:" in line for line in ana.lines), 2, ana.lines)
+
+        self.assertEqual(sum("reacted" in line for line in ana.lines), 1, ana.lines)
 
         ana.send(f"/connect 127.0.0.1:{PORT + 2}")
         ana.expect(r"\* connected to mal.*", count=2)

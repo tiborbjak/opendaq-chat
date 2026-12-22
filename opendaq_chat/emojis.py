@@ -45,6 +45,13 @@ def replace_names(text):
     return NAMES.sub(lambda names: re.sub(":([^:]+):", replace, names[0]), text)
 
 
+def is_emoji(text):
+    """Returns whether the text is exactly one known emoji."""
+    from emoji import EMOJI_DATA
+
+    return text in EMOJI_DATA
+
+
 class EmojiCompleter(Completer):
     def get_completions(self, document: Document, complete_event):
         if match := UNFINISHED.search(document.text_before_cursor):

@@ -1,7 +1,9 @@
 """The commands that start with a slash. To add one, write a function here and put `@command` on it."""
 from typing import Any, Callable, NamedTuple
 
-from .history import MAX_SHOWN, History
+from .emojis import is_emoji, replace_names
+from .history import MAX_SHOWN, History, describe_reaction
+from .messages import Reaction
 from .room import Room
 from .server import Server
 from .ui import PlainScreen
@@ -42,6 +44,10 @@ def run_command(app, line):
     app.screen.notice(f"unknown command {name}, type /help to see them all")
 
 
+def is_count(text):
+    return text.isdecimal() and len(text) < 10 and int(text) > 0
+
+
 def hint():
     return "commands: " + ", ".join(command.usage for command in COMMANDS.values())
 
@@ -53,12 +59,30 @@ def who(app, argument):
 
 @command("/history [n]", f"show the last n messages, {MAX_SHOWN} by default")
 def show_history(app, argument):
-    if argument and not (argument.isdecimal() and len(argument) < 10 and int(argument)):
+    if argument and not is_count(argument):
         app.screen.notice(f"not a number of messages: {argument}")
     elif entries := app.history.last(int(argument or MAX_SHOWN)):
         app.screen.history(entries)
     else:
         app.screen.notice("nothing has been said yet")
+
+
+@command("/react <emoji> [n]", "react to the last message from someone else, or to the n-th last")
+def react(app, argument):
+    name, _, count = argument.partition(" ")
+    emoji, count = replace_names(name), count.strip() or "1"
+    if not is_emoji(emoji) or not is_count(count):
+        app.screen.notice("usage: /react <emoji> [n], such as /react :tada: or /react 🎉 2")
+        return
+    entries = app.history.not_from(app.server.serial)
+    if len(entries) < int(count):
+        app.screen.notice("there aren't that many messages from someone else" if entries
+                          else "there is no message from someone else yet")
+        return
+    entry = entries[-int(count)]
+    app.server.send_reaction(Reaction(emoji, entry.serial, entry.time))
+    app.screen.notice(describe_reaction(app.name, emoji, entry))
+    app.room.warn_if_alone()
 
 
 @command("/connect <host[:port]>", "connect to a peer that discovery doesn't find")

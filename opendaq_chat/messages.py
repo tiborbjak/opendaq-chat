@@ -1,14 +1,19 @@
 """Text on the wire and on the terminal. Everything a peer sends is untrusted."""
 import json
 import re
+import time
 import unicodedata
 from datetime import datetime
 from typing import NamedTuple
+
+from .emojis import is_emoji
 
 DEFAULT_PORT = 7420
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_NAME_LENGTH = 32
 MAX_VERSION = 1_000_000
+MAX_SERIAL_LENGTH = 64
+MAX_CLOCK_DIFFERENCE = 24 * 60 * 60
 MALFORMED = (ValueError, TypeError, KeyError, OverflowError, OSError, RecursionError)
 
 # These reorder the text around them on the terminal.
@@ -28,6 +33,14 @@ class Hears(NamedTuple):
 
     serials: list
     version: int | None = None
+
+
+class Reaction(NamedTuple):
+    """An emoji for the message with this author's serial number and time."""
+
+    emoji: str
+    serial: str
+    time: float
 
 
 def clean(text):
@@ -51,6 +64,30 @@ def encode_hears(serials, version=None):
     return json.dumps(message).encode()
 
 
+def encode_reaction(reaction):
+    return json.dumps({"reaction": reaction.emoji, "serial": reaction.serial, "time": reaction.time}).encode()
+
+
+def check_author(serial, sent):
+    """Raises one of MALFORMED if no message can have this author's serial number and time."""
+    if not 0 < len(serial) <= MAX_SERIAL_LENGTH or clean(serial) != serial:
+        raise ValueError("not a serial number")
+    # A time far in the future would keep a message at the end of the history.
+    if not 0 <= sent.timestamp() <= time.time() + MAX_CLOCK_DIFFERENCE:
+        raise ValueError("not a plausible time")
+
+
+def read_reaction(message):
+    """Returns the Reaction in parsed JSON. Raises one of MALFORMED if there is none."""
+    emoji, serial, sent = message["reaction"], message["serial"], message["time"]
+    # A bool is an int too.
+    if not is_emoji(emoji) or type(sent) not in (int, float):
+        raise ValueError
+    sent = datetime.fromtimestamp(sent)
+    check_author(serial, sent)
+    return Reaction(emoji, serial, sent.timestamp())
+
+
 def read_text(message):
     """Returns the printable Text in parsed JSON. Raises one of MALFORMED if there is none."""
     text = message["text"]
@@ -60,7 +97,7 @@ def read_text(message):
 
 
 def decode(data):
-    """Returns a Text, whose text is printable, or a Hears. Raises ValueError if the message is malformed."""
+    """Returns a Text, whose text is printable, a Hears or a Reaction. Raises ValueError if the message is malformed."""
     if len(data) > MAX_MESSAGE_BYTES:
         raise ValueError("message too long")
     try:
@@ -74,6 +111,8 @@ def decode(data):
             if version is not None and (type(version) is not int or not 0 < version <= MAX_VERSION):
                 raise ValueError
             return Hears(serials, version)
+        if "reaction" in message:
+            return read_reaction(message)
         return read_text(message)
     except MALFORMED as error:
         raise ValueError(f"malformed message: {type(error).__name__}") from None

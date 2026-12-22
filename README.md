@@ -41,6 +41,7 @@ Nobody can check what is passed on: a peer can make up earlier messages, also in
 |---|---|
 | `/who` | list who is here |
 | `/history [n]` | show the last n messages, 20 by default |
+| `/react <emoji> [n]` | react to the last message from someone else, or to the n-th last, such as `/react :tada: 2` |
 | `/connect <host[:port]>` | connect to a peer that discovery doesn't find |
 | `/update` | get the newest version from the repository you cloned and restart |
 | `/help` | explain the commands |

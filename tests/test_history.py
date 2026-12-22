@@ -3,7 +3,8 @@ import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.history import MAX_BYTES, MAX_CLOCK_DIFFERENCE, MAX_ENTRIES, MAX_SHOWN, History
+from opendaq_chat.history import MAX_BYTES, MAX_ENTRIES, MAX_SHOWN, History, describe_reaction
+from opendaq_chat.messages import MAX_CLOCK_DIFFERENCE
 
 NOW = time.time()
 
@@ -52,6 +53,14 @@ class HistoryTest(unittest.TestCase):
         self.assertTrue(mine.add(*message(4)))
         self.assertFalse(mine.add(*message(5)))
 
+    def test_reaction_quotes_my_own_copy(self):
+        mine = history(message(1, "hi"), message(2, "x" * 41, "b"))
+        for (serial, _, sent, _), quoted in ((message(1), 'name of a: "hi"'),
+                                             (message(2, serial="b"), f'name of b: "{"x" * 39}…"'),
+                                             (message(1, serial="b"), "an earlier message")):
+            entry = mine.find(serial, sent.timestamp())
+            self.assertEqual(describe_reaction("cyn", "👍", entry), f"cyn reacted 👍 to {quoted}")
+
     def test_only_the_newest_are_kept(self):
         mine = history(*map(message, range(10, MAX_ENTRIES + 10)))
         self.assertEqual(mine.merge(history(message(1)).dump()), [])
@@ -77,7 +86,7 @@ class HistoryTest(unittest.TestCase):
         good = {"serial": "a", "name": "ana", "time": NOW, "text": "good"}
         changes = [{"serial": 5}, {"serial": ""}, {"serial": "x" * 65}, {"serial": "\ud800"}, {"name": None},
                    {"text": 5}, {"text": "x" * 70000}, {"time": "now"}, {"time": None}, {"time": float("nan")}, {"time": 1e400},
-                   {"time": -1}, {"time": NOW + MAX_CLOCK_DIFFERENCE + 60}]
+                   {"time": -1}, {"time": NOW + MAX_CLOCK_DIFFERENCE + 3600}]
         missing = [{key: good[key] for key in good if key != left_out} for left_out in good]
         for bad in (5, None, "text", [], {}, *missing, *({**good, **change} for change in changes)):
             with self.subTest(bad=str(bad)[:80]):

@@ -46,8 +46,7 @@ def handle_line(app, line):
         app.screen.notice("message too long, not sent")
     elif line:
         app.screen.own_message(app.server.send(line), app.name, line)
-        if not app.room.has_listeners():
-            app.screen.notice("nobody has joined yet, so this may not have reached anyone")
+        app.room.warn_if_alone()
 
 
 def chat(app):

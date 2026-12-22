@@ -5,7 +5,8 @@ import threading
 
 import opendaq as daq
 
-from .messages import Hears, clean, clean_name, decode, parse_address
+from .history import describe_reaction
+from .messages import Hears, Reaction, clean, clean_name, decode, parse_address
 
 log = logging.getLogger("opendaq_chat")
 
@@ -94,8 +95,9 @@ class Room:
         return sorted(peer.name if peer.hears_me.is_set() else f"{peer.name} (can't hear you)"
                       for peer in list(self._peers.values()))
 
-    def has_listeners(self):
-        return any(peer.hears_me.is_set() for peer in list(self._peers.values()))
+    def warn_if_alone(self):
+        if not any(peer.hears_me.is_set() for peer in list(self._peers.values())):
+            self._screen.notice("nobody has joined yet, so this may not have reached anyone")
 
     def connect(self, address):
         """Connects in the background. Raises ValueError if the address is malformed."""
@@ -217,6 +219,9 @@ class Room:
             if isinstance(message, Hears):
                 self._update_hears_me(peer, self._serial in message.serials)
                 self._check_version(peer, message.version)
+            elif isinstance(message, Reaction):
+                entry = self._history.find(message.serial, message.time)
+                self._screen.notice(describe_reaction(peer.name, message.emoji, entry))
             elif self._history.add(peer.serial, peer.name, *message):
                 self._screen.message(message.time, peer.name, message.text)
         if not connected:

@@ -1,8 +1,10 @@
 import json
+import time
 import unittest
 from datetime import datetime
 
-from opendaq_chat.messages import Hears, clean, clean_name, decode, encode, encode_hears, parse_address
+from opendaq_chat.messages import (MAX_CLOCK_DIFFERENCE, Hears, Reaction, clean, clean_name, decode, encode, encode_hears,
+                                   encode_reaction, parse_address)
 
 
 class MessagesTest(unittest.TestCase):
@@ -23,6 +25,23 @@ class MessagesTest(unittest.TestCase):
         for data in cases:
             with self.subTest(data=data[:40]), self.assertRaises(ValueError):
                 decode(data)
+
+    def test_reaction_round_trip(self):
+        for emoji in ("👍", "👍🏽", "❤️", "👩‍👩‍👧", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"):
+            reaction = Reaction(emoji, "a" * 32, datetime.now().timestamp())
+            self.assertEqual(decode(encode_reaction(reaction)), reaction)
+
+    def test_malformed_reactions_are_rejected(self):
+        good = {"reaction": "👍", "serial": "a", "time": 1}
+        changes = [*({"reaction": bad} for bad in ("", "👍👍", "👍 ", "👍\x1b[2J", "a", ":tada:", "\u200d", 5, None, ["👍"], {})),
+                   *({"serial": bad} for bad in ("", "x" * 65, "\x1b", 5, None, ["a"], {"a": 1})),
+                   *({"time": bad} for bad in ("1", None, True, -1, float("nan"), 1e400, 10 ** 400, [1],
+                                               time.time() + MAX_CLOCK_DIFFERENCE + 60))]
+        missing = [{key: good[key] for key in good if key != left_out} for left_out in ("serial", "time")]
+        self.assertEqual(decode(json.dumps(good).encode()), Reaction("👍", "a", 1))
+        for bad in (*missing, *({**good, **change} for change in changes)):
+            with self.subTest(bad=str(bad)[:80]), self.assertRaises(ValueError):
+                decode(json.dumps(bad).encode())
 
     def test_control_characters_are_replaced(self):
         self.assertEqual(clean("a\x1b[2J\x07\x9b\u202e\u2028b\nc\td"), "a\ufffd[2J\ufffd\ufffd\ufffd\ufffdb c d")
