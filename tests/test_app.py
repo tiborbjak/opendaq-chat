@@ -175,7 +175,8 @@ class AppTest(unittest.TestCase):
             bob.send(command)
             bob.send("/who")
             bob.expect(r"\* here: .*", count=count)
-            self.assertEqual([line[8:] for line in bob.lines[before:-1]], expected)
+            self.assertEqual([line[8:] for line in bob.lines[before:-2]], expected)
+        self.assertIn("earlier messages above", bob.lines[-2])
         self.quit(ana, bob, dee)
 
     def test_peer_without_history_joins(self):

@@ -11,6 +11,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 log = logging.getLogger("opendaq_chat")
 
 COLORS = (31, 32, 33, 34, 35, 36, 91, 92, 93, 94, 95, 96)
+DIVIDER = "──── earlier messages above ────"
 
 
 class PlainScreen:
@@ -29,22 +30,28 @@ class PlainScreen:
         return sys.stdin
 
     def notice(self, text):
-        self._print(f"* {text}")
+        self._print(self._dim(f"* {text}"))
 
     def message(self, time, name, text):
-        self._print(f"[{time:%H:%M}] {name}: {text}")
+        self._print(f"[{time:%H:%M}] {self._name(name)}: {text}")
 
     def own_message(self, time, name, text):
         pass
 
     def history(self, entries):
         if entries:
-            self._print("\n".join(map(self._past, entries)))
+            self._print("\n".join([*map(self._past, entries), self._dim(DIVIDER)]))
+
+    def _name(self, name):
+        return name
+
+    def _dim(self, text):
+        return text
 
     def _past(self, entry):
         time = datetime.fromtimestamp(entry.time)
         day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
-        return f"[{day}{time:%H:%M}] {entry.name}: {entry.text}"
+        return f"[{day}{time:%H:%M}] {self._name(entry.name)}: {entry.text}"
 
     def _print(self, line):
         """Never raises, so a closed terminal can't stop the threads that call it."""
@@ -74,17 +81,14 @@ class TerminalScreen(PlainScreen):
             except EOFError:
                 return
 
-    def notice(self, text):
-        self._print(f"\x1b[2m* {text}\x1b[0m")
+    own_message = PlainScreen.message
 
-    def message(self, time, name, text):
+    def _name(self, name):
         color = COLORS[zlib.crc32(name.encode()) % len(COLORS)]
-        super().message(time, f"\x1b[{color}m{name}\x1b[0m", text)
+        return f"\x1b[{color}m{name}\x1b[0m"
 
-    own_message = message
-
-    def _past(self, entry):
-        return f"\x1b[2m{super()._past(entry)}\x1b[0m"
+    def _dim(self, text):
+        return f"\x1b[2m{text}\x1b[0m"
 
 
 def open_screen():
