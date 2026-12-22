@@ -33,6 +33,10 @@ class Entry:
         return "".join(f"  {padded(emoji)} {len(serials)}" for emoji, serials in self.reactions.items())
 
 
+def shorten(text, length):
+    return text if len(text) <= length else text[:length - 1] + "…"
+
+
 def message_key(serial, sent, text):
     """Returns the key of the entry for this message, or None if its time is so absurd that it can't have one."""
     try:
@@ -73,8 +77,7 @@ def describe_reaction(name, reaction, entry):
     done = f"{name} took back {emoji} from" if reaction.removed else f"{name} reacted {emoji} to"
     if entry is None:
         return f"{done} an earlier message"
-    text = entry.text if len(entry.text) <= MAX_QUOTED else entry.text[:MAX_QUOTED - 1] + "…"
-    return f'{done} {entry.name}: "{text}"{entry.counts}'
+    return f'{done} {entry.name}: "{shorten(entry.text, MAX_QUOTED)}"{entry.counts}'
 
 
 def parse(data):
@@ -106,6 +109,8 @@ class History:
         # The keys of those that weren't fetched, in the order they arrived.
         self._live = {}
         self._shown_by_merge = set()
+        # Set on every change, for whoever shows the messages.
+        self.changed = threading.Event()
 
     def add(self, serial, name, sent, text):
         """Keeps a message that was just sent or received. Returns False if a merge has already shown it."""
@@ -138,6 +143,7 @@ class History:
         newest = sorted({**self._entries, **entries}.values(), key=lambda entry: entry.time)[-MAX_ENTRIES:]
         self._entries = {entry.key: entry for entry in newest}
         self._live = {key: None for key in self._live if key in self._entries}
+        self.changed.set()
 
     def last(self, count):
         with self._lock:
@@ -173,6 +179,7 @@ class History:
                 reactions = join_reactions(entry.reactions, {reaction.emoji: [serial]})
             changed = reactions != entry.reactions
             entry = self._entries[entry.key] = replace(entry, reactions=reactions)
+            self.changed.set()
             return entry, changed
 
     def dump(self):

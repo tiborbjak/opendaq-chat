@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from opendaq_chat import update
-from test_app import PORT, TIMEOUT, WINDOWS, Peer, Process
+from test_app import PORT, TIMEOUT, WINDOWS, Peer, Process, Viewer
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -140,6 +140,20 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(ana.exit_code(), 0, ana.lines)
         bob.send("/quit")
         self.assertEqual(bob.exit_code(), 0, bob.lines)
+
+    def test_updates_while_a_client_shows_the_chat(self):
+        ana = self.start("ana", PORT, self.clone("ana"))
+        viewer = Viewer(self, PORT)
+        viewer.expect("Who: ana")
+        self.publish()
+        ana.send("/update")
+        ana.expect(rf"\* you are ana, on port {PORT}, .*", count=2)
+        viewer.kill()
+        viewer = Viewer(self, PORT)
+        viewer.send("hello")
+        viewer.expect(r"chat: \[\d\d:\d\d\] ana: hello")
+        ana.send("/quit")
+        self.assertEqual(ana.exit_code(), 0, ana.lines)
 
     @unittest.skipIf(WINDOWS, "needs a Unix terminal")
     def test_updates_while_sharing_and_plotting(self):

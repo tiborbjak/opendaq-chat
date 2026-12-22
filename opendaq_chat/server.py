@@ -38,7 +38,7 @@ class Server:
         signals.add_item(self._outbox)
 
         returns_string = daq.CallableInfo(None, daq.CoreType.ctString, False)
-        self._instance.root_device.add_property(daq.FunctionProperty("History", returns_string, True))
+        self._instance.root_device.add_property(daq.FunctionProperty("History", returns_string, False))
         self._instance.root_device.set_property_value("History", daq.Function(lambda *args: daq.String(history.dump())))
 
         # Otherwise peers can change my device, and even make it connect to others.
@@ -67,6 +67,26 @@ class Server:
             except RuntimeError:
                 if port == ports[-1]:
                     raise
+
+    def offer(self, send, who):
+        """Adds what clients that aren't chat apps can use. Both functions return a string."""
+        text = [daq.ArgumentInfo("Text", daq.CoreType.ctString)]
+        properties = [daq.FunctionPropertyBuilder("Send", daq.CallableInfo(text, daq.CoreType.ctString, False)),
+                      daq.FunctionPropertyBuilder("Who", daq.CallableInfo(None, daq.CoreType.ctString, False)),
+                      daq.ListPropertyBuilder("Chat", daq.List())]
+        descriptions = ["Posts a text as the user of this app", "Tells who is in the room", "The last messages"]
+        for prop, description in zip(properties, descriptions):
+            prop.description = description
+            prop.read_only = True
+            self._instance.root_device.add_property(prop.build())
+        self._show("Send", daq.Function(send))
+        self._show("Who", daq.Function(who))
+
+    def show(self, lines):
+        self._show("Chat", lines)
+
+    def _show(self, name, value):
+        daq.IPropertyObjectProtected.cast_from(self._instance.root_device).set_protected_property_value(name, value)
 
     def stop(self):
         # Not with `remove_server`, which can deadlock in openDAQ when a peer disconnects at the same time.

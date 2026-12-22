@@ -87,6 +87,29 @@ It takes one value every tenth of a second, shows up to the last 6 seconds and s
 There is one plot at a time. It ends when the other one leaves or stops sharing.
 Others can read the simulated device, but not change it.
 
+### In openDAQ's GUI
+
+The running app offers the chat to any openDAQ client, such as openDAQ's own Python GUI. Start the app, and then the GUI in a second terminal with the port from the app's first line:
+
+```bash
+.venv/bin/python -m opendaq --connection_string daq.nd://127.0.0.1:7420
+```
+```powershell
+.venv\Scripts\python -m opendaq --connection_string daq.nd://127.0.0.1:7420
+```
+
+Click your name in the tree on the left. You then see:
+
+- **Chat**: the last 15 messages with their reactions, each up to 200 characters long. It updates by itself. Drag the edge between the two column headings to make room for long ones.
+- **Send**: opens a dialog. Type a text and click *Execute* to post it as you. The dialog can stay open for the next one. Commands such as `/react` only work in the app.
+- **Who**: tells who is here.
+
+After `/share`, click *RefCh0* below your name to see the signal plotted.
+When the app has restarted, also after `/update`, restart the GUI too: Send doesn't work in the old one.
+
+The GUI needs tkinter, which is the `python3-tk` package on Debian and Ubuntu.
+**Anyone who can connect to your app can also use Send**, and so write in your name.
+
 ## Test
 
 ```bash

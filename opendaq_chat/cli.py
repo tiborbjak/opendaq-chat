@@ -11,12 +11,13 @@ import opendaq as daq
 from .commands import RESTART, App, hint, run_command
 from .emojis import replace_names
 from .history import History, message_key
-from .messages import DEFAULT_PORT, MAX_MESSAGE_BYTES, clean, clean_name, encode
+from .messages import DEFAULT_PORT, clean, clean_name, fits
 from .plot import Plot
 from .room import Room, client_instance
 from .server import Server
 from .ui import open_screen
 from .update import current_version, restart
+from .view import View
 
 PORTS_TO_TRY = 20
 
@@ -43,7 +44,7 @@ def handle_line(app, line):
     if line.startswith("/"):
         return run_command(app, line)
     line = replace_names(line)
-    if len(encode(line, 0)) > MAX_MESSAGE_BYTES - 100:
+    if not fits(line):
         app.screen.notice("message too long, not sent")
     elif line:
         sent = app.server.send(line)
@@ -99,15 +100,19 @@ def run():
         room = Room(client_instance(log_sink), room_id(), serial, screen, server.send_hears, discovery, history,
                     version)
         plot = Plot(screen)
+        app = App(name, screen, server, room, history, commit, plot)
+        view = View(app, handle_line)
         try:
             screen.notice(f"you are {name}, on port {server.port}, log in {log_path}")
             screen.notice(hint())
+            view.start()
             room.start()
-            result = chat(App(name, screen, server, room, history, commit, plot))
+            result = chat(app)
         except KeyboardInterrupt:
             pass
         finally:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
+            view.close()
             plot.stop()
             room.close()
     if result == RESTART:

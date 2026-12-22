@@ -58,6 +58,11 @@ def encode(text, time):
     return json.dumps({"time": time, "text": text}, ensure_ascii=False).encode("utf-8", "replace")
 
 
+def fits(text):
+    """Returns whether the text can be sent as one message."""
+    return len(encode(text, 0)) <= MAX_MESSAGE_BYTES - 100
+
+
 def encode_hears(serials, version=None):
     message = {"hears": serials}
     if version is not None:

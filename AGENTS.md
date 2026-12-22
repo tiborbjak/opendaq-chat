@@ -133,6 +133,7 @@ Tell them:
 - On Windows, openDAQ can serve on a port that is already taken, so the app can't move on to the next one there. The two tests for that are skipped.
 - Messages are JSON in `UInt8` packets, because the Python bindings can't create string packets.
 - Peers fetch the messages from before they came by calling the function property `History` of the root device. `history.py` merges them and doesn't need openDAQ.
+- `Chat`, `Send` and `Who` on the root device are for clients that aren't chat apps, such as openDAQ's GUI. `view.py` posts and updates in its own thread, because openDAQ's threads call `Send`. `History` is hidden there, but peers still find it.
 - "Joined" means both sides hear each other. Peers tell each other whom they hear with `{"hears": [serials]}`.
 - A reaction names its message by the author's serial and time, and each receiver quotes its own copy. Taking it back is a message of its own (`took_back`), not a second reaction.
 - Only `TerminalScreen` writes to the terminal, and it remembers its last lines to change a message in place. It must know for certain which rows they take; otherwise it prints a separate line.

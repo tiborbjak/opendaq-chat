@@ -18,7 +18,7 @@ import termios
 
 from prompt_toolkit.utils import get_cwidth
 
-from test_app import PORT, TIMEOUT, Peer
+from test_app import PORT, TIMEOUT, Peer, Viewer
 from test_terminal import TerminalPeer
 
 LONG = "x" * 65  # with the time and the name, 2 columns less than a row
@@ -253,6 +253,17 @@ class InlineTest(unittest.TestCase):
         bob.send("/react 🎉")
         ana.expect_screen(rf"bob: morning!{thumb}\n\[\d\d:\d\d\] ana: hi\n> half-typed\n+bob's AI0")
         self.assertNotIn("react", ana.screen("-h").partition("bob joined")[2])
+
+    def test_reaction_to_what_a_client_sent(self):
+        bob = Peer(self, "bob", PORT + 1)
+        ana = InScreen(self, [sys.executable, "-m", "opendaq_chat", "--name", "ana", "--port", str(PORT)])
+        ana.expect_screen("bob joined")
+        bob.expect(r"\* ana joined")
+        ana.type("half-typed")
+        Viewer(self, PORT).send("sent by a client")
+        bob.expect(r"\[\d\d:\d\d\] ana: sent by a client")
+        bob.send("/react 🎉")
+        ana.expect_screen(rf"ana: sent by a client{cells('  🎉 1')}\n> half-typed")
 
 
 if __name__ == "__main__":

@@ -70,6 +70,13 @@ def quiet_terminal():
         termios.tcsetattr(sys.stdin, termios.TCSADRAIN, before)
 
 
+def past_text(entry, name):
+    """Returns an earlier message as shown, with this for its author and without the reactions."""
+    time = datetime.fromtimestamp(entry.time)
+    day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
+    return f"[{day}{time:%H:%M}] {name}: {entry.text}"
+
+
 class PlainScreen:
     """For pipes: reads and prints plain lines."""
 
@@ -116,9 +123,7 @@ class PlainScreen:
         return text
 
     def _past(self, entry):
-        time = datetime.fromtimestamp(entry.time)
-        day = "" if time.date() == date.today() else f"{time:%Y-%m-%d} "
-        return Line(f"[{day}{time:%H:%M}] {self._name(entry.name)}: {entry.text}", entry.key, entry.counts)
+        return Line(past_text(entry, self._name(entry.name)), entry.key, entry.counts)
 
     def _print(self, lines, rings=False, entry=None):
         """Never raises, so a closed terminal can't stop the threads that call it."""

@@ -14,6 +14,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from opendaq_chat.messages import MAX_MESSAGE_BYTES
+
 ROOM = f"test-{uuid.uuid4().hex}"
 WINDOWS = sys.platform == "win32"
 PORTS_ARE_SHARED = "on Windows, openDAQ can serve on a port that is already taken"
@@ -81,6 +83,11 @@ class Peer(Process):
     def __init__(self, test, name, port, *args, **kwargs):
         port_args = ("--port", str(port)) if port else ()
         super().__init__(test, "-m", "opendaq_chat", "--name", name, *port_args, *args, **kwargs)
+
+
+class Viewer(Process):
+    def __init__(self, test, port, **kwargs):
+        super().__init__(test, str(Path(__file__).with_name("viewer.py")), str(port), **kwargs)
 
 
 class AppTest(unittest.TestCase):
@@ -311,6 +318,37 @@ class AppTest(unittest.TestCase):
             peer.send("still here")
             ana.expect(r"\[\d\d:\d\d\] \w+: still here")
         self.quit(ana, bob, cyn)
+
+    def test_any_client_can_show_and_use_the_chat(self):
+        ana, bob = Peer(self, "ana", PORT), Peer(self, "bob", PORT + 1)
+        for peer, other in ((ana, "bob"), (bob, "ana")):
+            peer.expect(rf"\* {other} joined")
+        bob.send("before " + "x" * 300)
+        ana.expect(r"\[\d\d:\d\d\] bob: before x+")
+        time.sleep(1)
+        viewer = Viewer(self, PORT)
+        viewer.expect(r"ready: \[\d\d:\d\d\] bob: before x{179}…")
+        viewer.expect("not changed: .*")
+        viewer.expect("Who: ana, bob")
+        viewer.send("hello :tada:")
+        viewer.expect("Send: sent")
+        viewer.expect(r"chat: .* \| \[\d\d:\d\d\] ana: hello 🎉")
+        bob.expect(r"\[\d\d:\d\d\] ana: hello 🎉")
+        bob.send("/react 👍")
+        viewer.expect(r"chat: .* \| \[\d\d:\d\d\] ana: hello 🎉  👍 1")
+        for line, reason in (("/quit", "commands only work in the app"), (" ", "there is no text"),
+                             ("x" * MAX_MESSAGE_BYTES, "too long")):
+            viewer.send(line)
+            viewer.expect(f"Send: not sent, {reason}")
+        for i in range(20):
+            bob.send(f"message {i}")
+        viewer.expect("chat: " + r" \| ".join(rf"\[\d\d:\d\d\] bob: message {i}" for i in range(5, 20)))
+        viewer.kill()
+        bob.send("still here?")
+        ana.expect(r"\[\d\d:\d\d\] bob: still here\?")
+        for peer in (ana, bob):
+            self.assertEqual(sum(line.endswith((" joined", " left")) for line in peer.lines), 1, peer.lines)
+        self.quit(ana, bob)
 
     def test_peers_can_not_change_a_device(self):
         ana = Peer(self, "ana", PORT, "--no-discovery")
