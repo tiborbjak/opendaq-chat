@@ -8,12 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_app import PORT, TIMEOUT, WINDOWS, Peer
+from opendaq_chat import update
+from test_app import PORT, TIMEOUT, WINDOWS, Peer, Process
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 FAKE_PIP = """import os, pathlib, sys
 pathlib.Path(__file__).with_name("pip.txt").write_text(" ".join(sys.argv[1:]))
+sys.stdin.read()  # hangs unless it is closed
 sys.exit(os.environ.get("FAKE_PIP_ERROR") or None)
 """
 NEW_COMMAND = """
@@ -21,6 +23,21 @@ NEW_COMMAND = """
 @command("/new", "only in the new version")
 def new(app, argument):
     app.screen.notice(f"new code in {__file__}")
+"""
+STATE_COMMAND = """
+
+@command("/state", "what the process was given")
+def state(app, argument):
+    import os, sys
+    descriptors = len(os.listdir("/dev/fd")) if os.path.isdir("/dev/fd") else 0
+    app.screen.notice(f"{descriptors} open, {sys.argv[1:]}")
+"""
+# Like the installed script, it doesn't look for modules in the current folder.
+LAUNCHER = f"""import sys
+from opendaq_chat import messages
+messages.DEFAULT_PORT = {PORT}
+from opendaq_chat.__main__ import main
+sys.exit(main())
 """
 
 
@@ -83,6 +100,10 @@ class UpdateTest(unittest.TestCase):
         ana, bob = self.start("ana", PORT, ana_clone), self.start("bob", PORT + 1, self.clone("bob"))
         for peer, other in ((ana, "bob"), (bob, "ana")):
             peer.expect(rf"\* {other} joined")
+        ana.send("ana before")
+        bob.expect(r"\[\d\d:\d\d\] ana: ana before")
+        bob.send("bob before")
+        ana.expect(r"\[\d\d:\d\d\] bob: bob before")
         ana.send("/new")
         ana.expect(r"\* unknown command /new, .*")
         self.publish()
@@ -94,6 +115,8 @@ class UpdateTest(unittest.TestCase):
         bob.expect(r"\* ana joined", count=2)
         bob.expect(r"\* ana has a newer version, type /update to get it")
         ana.expect(r"\* bob joined", count=2)
+        ana.expect(r"\[\d\d:\d\d\] ana: ana before")
+        ana.expect(r"\[\d\d:\d\d\] bob: bob before", count=2)
         ana.send("/new")
         ana.expect(r"\* new code in " + re.escape(str(ana_clone / "opendaq_chat" / "commands.py")))
         ana.send("hello from the new version")
@@ -112,6 +135,43 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(ana.exit_code(), 0, ana.lines)
         bob.send("/quit")
         self.assertEqual(bob.exit_code(), 0, bob.lines)
+
+    def test_restart_keeps_port_and_arguments_and_inherits_nothing(self):
+        self.publish(text=STATE_COMMAND)
+        clone = self.clone("ana")
+        self.publish()
+        launcher = self.folder / "bin" / "launcher.py"
+        launcher.parent.mkdir()
+        launcher.write_text(LAUNCHER)
+        (self.folder / "json.py").write_text("raise SystemExit('the wrong json')")
+        path = os.pathsep.join([str(clone), str(self.folder / "fake")])
+        ana = Process(self, str(launcher), "--name", "ana", "--no-discovery", cwd=self.folder, PYTHONPATH=path,
+                      **GIT_ENV)
+        ana.expect(rf"\* you are ana, on port {PORT}, .*")
+        ana.send("/state")
+        ana.expect(r"\* \d+ open, .*")
+        ana.send("/update")
+        ana.expect(rf"\* you are ana, on port {PORT}, .*", count=2)
+        ana.send("/state")
+        ana.expect(r"\* \d+ open, .*", count=2)
+        before, after = [re.fullmatch(r"\* (\d+) open, (.*)", line).groups() for line in ana.lines if " open, " in line]
+        self.assertEqual(after[1], str(["--name", "ana", "--no-discovery", "--port", str(PORT)]))
+        self.assertEqual(after[0], before[0])
+        ana.send("/quit")
+        self.assertEqual(ana.exit_code(), 0, ana.lines)
+
+    def test_broken_version_is_not_started(self):
+        ana = self.start("ana", PORT, self.clone("ana"), "--no-discovery")
+        self.publish(text="\n<<<<<<< not Python\n")
+        ana.send("/update")
+        ana.expect(r"\* updated, but the new version doesn't start, see the log\. This one keeps running")
+        self.expect_still_running(ana)
+
+    def test_git_never_prompts(self):
+        code, output = update.git("-c", "alias.settings=!env", "settings")
+        self.assertEqual(code, 0, output)
+        self.assertIn("GIT_TERMINAL_PROMPT=0\n", output)
+        self.assertRegex(output, r"GIT_SSH_COMMAND=.* -o BatchMode=yes\n")
 
     def test_changed_dependencies_are_installed(self):
         clone = self.clone("ana")
@@ -135,11 +195,17 @@ class UpdateTest(unittest.TestCase):
         def change(clone):
             (clone / "opendaq_chat" / "commands.py").write_text("# mine")
 
+        def change_with_autostash(clone):
+            git(clone, "config", "merge.autostash", "true")
+            change(clone)
+
         def commit(clone):
             git(clone, "commit", "--allow-empty", "-m", "mine")
 
+        local_changes = r"Your local changes to .* overwritten by merge: opendaq_chat/commands\.py"
         cases = {
-            "changes": (change, r"Your local changes to .* overwritten by merge: opendaq_chat/commands\.py"),
+            "changes": (change, local_changes),
+            "autostash": (change_with_autostash, local_changes),
             "diverged": (commit, "your clone and its origin have diverged"),
             "offline": (lambda clone: git(clone, "remote", "set-url", "origin", "ssh://127.0.0.1:1/x"),
                         "ssh: connect to host 127.0.0.1 port 1: .*"),

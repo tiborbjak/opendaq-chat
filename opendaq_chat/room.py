@@ -78,6 +78,7 @@ class Room:
         self._discovery = discovery
         self._history = history
         self._version = self._newest_version = version
+        self._newer_peers = set()
         self._peers = {}
         self._tasks = queue.Queue()
         self._to_fetch = queue.Queue()
@@ -232,8 +233,11 @@ class Room:
             self._screen.notice(f"{peer.name} left")
 
     def _check_version(self, peer, version):
-        if peer.hears_me.is_set() and None not in (version, self._version) and version > self._newest_version:
+        if not peer.hears_me.is_set() or None in (version, self._version) or peer.serial in self._newer_peers:
+            return
+        if version > self._newest_version:
             self._newest_version = version
+            self._newer_peers.add(peer.serial)
             self._screen.notice(f"{peer.name} has a newer version, type /update to get it")
 
     def _drop(self, peer):

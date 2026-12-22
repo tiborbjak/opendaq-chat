@@ -14,6 +14,7 @@ log = logging.getLogger("opendaq_chat")
 CLONE = Path(__file__).resolve().parents[1]
 GIT_TIMEOUT = 60
 PIP_TIMEOUT = 600
+IMPORT_TIMEOUT = 60
 STOP_TIMEOUT = 5
 
 
@@ -30,7 +31,10 @@ def run_quietly(*command, timeout, **env):
         try:
             output, _ = process.communicate(timeout=timeout)
         except BaseException:
-            process.terminate() if sys.platform == "win32" else os.killpg(process.pid, signal.SIGTERM)
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            else:
+                os.killpg(process.pid, signal.SIGTERM)
             process.wait(STOP_TIMEOUT)
             raise
     if process.returncode:
@@ -65,7 +69,7 @@ def update(running):
     if not running:
         raise UpdateFailed(f"can't update: {CLONE} is not a git clone, or git can't read it")
     try:
-        code, output = git("pull", "--ff-only")
+        code, output = git("pull", "--ff-only", "--no-autostash")
     except subprocess.TimeoutExpired:
         raise UpdateFailed(f"could not update: no answer within {GIT_TIMEOUT} seconds") from None
     if code:
@@ -74,6 +78,7 @@ def update(running):
         return False
     if git("diff", "--quiet", running, "HEAD", "--", "pyproject.toml")[0]:
         install()
+    check_import()
     return True
 
 
@@ -98,9 +103,20 @@ def install():
                            + subprocess.list2cmdline(command))
 
 
+def check_import():
+    try:
+        failed = run_quietly(sys.executable, "-c", "import opendaq_chat.cli", timeout=IMPORT_TIMEOUT)[0]
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        raise UpdateFailed("updated, but the new version doesn't start, see the log. This one keeps running")
+
+
 def restart(arguments):
     """Runs the app again in this terminal. The old one must no longer serve."""
     command = [sys.executable, "-m", "opendaq_chat", *arguments]
+    # Python looks for modules in the current folder first.
+    os.chdir(CLONE)
     if sys.platform == "win32":
         return subprocess.call(command)
     # openDAQ's sockets would stay open in the new process otherwise.

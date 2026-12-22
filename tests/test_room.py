@@ -48,11 +48,12 @@ class ScanTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def notices(self, mine, *versions):
+    def notices(self, mine, *versions, serials=None):
         notices = []
         room = Room(None, "opendaq-chat", "mine", SimpleNamespace(notice=notices.append), None, True, None, mine)
         for i, version in enumerate(versions):
-            peer = SimpleNamespace(name=f"peer{i}", hears_me=threading.Event())
+            serial = serials[i] if serials else str(i)
+            peer = SimpleNamespace(name=f"peer{i}", serial=serial, hears_me=threading.Event())
             room._check_version(peer, version)
             peer.hears_me.set()
             for _ in range(2):
@@ -62,3 +63,6 @@ class VersionTest(unittest.TestCase):
     def test_each_newer_version_is_noticed_once(self):
         self.assertEqual(self.notices(5, 4, 5, None, 7, 6, 7, 8), ["peer3", "peer6"])
         self.assertEqual(self.notices(None, 7), [])
+
+    def test_a_peer_is_noticed_once(self):
+        self.assertEqual(self.notices(5, 6, 7, 8, serials="aab"), ["peer0", "peer2"])
