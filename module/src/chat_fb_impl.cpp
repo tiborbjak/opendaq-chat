@@ -111,6 +111,14 @@ void ChatFbImpl::initProperties()
             return String(chat ? chat->who() : "[]");
         });
     addFunction("Who", FunctionInfo(ctString), who);
+
+    const auto history = Function(
+        [weakChat](Int count)
+        {
+            const auto chat = weakChat.lock();
+            return String(chat ? chat->getHistory(count) : "[]");
+        });
+    addFunction("History", FunctionInfo(ctString, List<IArgumentInfo>(ArgumentInfo("Count", ctInt))), history);
 }
 
 // Without the lock, as a reader of the events may be waiting for it.

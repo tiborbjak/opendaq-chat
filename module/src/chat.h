@@ -1,5 +1,5 @@
 #pragma once
-#include "messages.h"
+#include "history.h"
 
 #include <opendaq/instance_builder_ptr.h>
 #include <opendaq/instance_ptr.h>
@@ -12,6 +12,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -44,7 +45,8 @@ struct ChatConfig
  * Peers connect to the server instance, whose root device has the signal `outbox`.
  * The client instance connects to the peers, so they don't appear in the tree of either the server or the host.
  *
- * One thread finds and connects peers, which can block for seconds. The other sends, receives and reports events.
+ * One thread finds and connects peers and one fetches their history, which can block for seconds.
+ * The third sends, receives and reports events.
  * `mutex` is never held while a component or the event handler is called, so the public functions never wait for either.
  */
 class Chat
@@ -69,6 +71,7 @@ public:
     bool send(const std::string& text);
     bool connect(const std::string& address);
     std::string who();
+    std::string getHistory(Int count);
 
     const std::string name;
     const std::string serial;
@@ -87,6 +90,9 @@ private:
     std::string addPeer(const std::string& connectionString);
     PeerPtr subscribe(const DevicePtr& device);
 
+    void fetchHistories();
+    void fetchHistory(const DevicePtr& device);
+
     void exchangeMessages();
     void sendText(const Message& message);
     void sendHears();
@@ -98,6 +104,7 @@ private:
     void addEvent(const std::string& event);
     std::vector<PeerPtr> getPeers();
     bool isKnown(const std::string& peerSerial);
+    bool isAlone();
 
     const std::string manufacturer;
     const bool discovery;
@@ -108,6 +115,8 @@ private:
     InstancePtr client;
     SignalConfigPtr outbox;
     Int sentCount{0};
+    // Shared with the function that peers call.
+    const std::shared_ptr<History> history = std::make_shared<History>();
 
     std::mutex mutex;
     std::condition_variable changed;
@@ -117,9 +126,11 @@ private:
     std::deque<Message> textsToSend;
     std::deque<std::string> addresses;
     std::deque<DevicePtr> devicesToRemove;
+    std::deque<PeerPtr> peersToFetch;
     std::deque<std::string> events;
 
     std::thread manageThread;
+    std::thread historyThread;
     std::thread messageThread;
 };
 

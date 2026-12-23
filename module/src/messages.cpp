@@ -2,11 +2,14 @@
 
 #include <coretypes/json_deserializer_factory.h>
 
+#include <chrono>
 #include <cmath>
 
 BEGIN_NAMESPACE_CHAT_MODULE
 
 static constexpr SizeT MaxNameLength = 32;
+static constexpr SizeT MaxSerialLength = 64;
+static constexpr double MaxClockDifference = 24 * 60 * 60;
 static constexpr int MaxNesting = 8;
 static constexpr double MaxTime = 253402300800;  // the end of the year 9999
 static constexpr char32_t Invalid = 0xFFFD;
@@ -70,6 +73,22 @@ std::string cleanName(const std::string& name)
     return cleaned.empty() ? "anonymous" : cleaned;
 }
 
+bool isPlausible(const std::string& serial, double time)
+{
+    if (serial.empty() || clean(serial, MaxSerialLength) != serial)
+        return false;
+    // A time far in the future would keep a message at the end of the history.
+    const std::chrono::duration<double> now = std::chrono::system_clock::now().time_since_epoch();
+    return time >= 0 && time <= now.count() + MaxClockDifference;
+}
+
+double roundTime(double time)
+{
+    double seconds = 0;
+    const double microseconds = std::nearbyint(std::modf(time, &seconds) * 1e6);
+    return seconds + microseconds / 1e6;
+}
+
 // The JSON parser is recursive, so deep nesting would overflow the stack.
 static bool isNestedTooDeeply(const std::string& data)
 {
@@ -88,6 +107,18 @@ static bool isNestedTooDeeply(const std::string& data)
     return depth > MaxNesting;
 }
 
+void readJson(const std::string& data, const std::function<void(const SerializedObjectPtr&)>& read)
+{
+    if (isNestedTooDeeply(data))
+        DAQ_THROW_EXCEPTION(InvalidParameterException, "The JSON is nested too deeply");
+    JsonDeserializer().callCustomProc(Procedure([&read](const SerializedObjectPtr& fields) { read(fields); }), String(data));
+}
+
+double readTime(const SerializedObjectPtr& fields)
+{
+    return roundTime(fields.getType("time") == ctInt ? static_cast<double>(fields.readInt("time")) : fields.readFloat("time"));
+}
+
 static Message readMessage(const SerializedObjectPtr& fields)
 {
     Message message;
@@ -101,10 +132,8 @@ static Message readMessage(const SerializedObjectPtr& fields)
     else if (fields.hasKey("text"))
     {
         message.text = clean(fields.readString("text"));
-        const double time = fields.getType("time") == ctInt ? static_cast<double>(fields.readInt("time")) : fields.readFloat("time");
-        // The author and the time to the microsecond identify a message, and the parser isn't exact.
-        message.time = std::round(time * 1e6) / 1e6;
-        if (time >= 0 && time < MaxTime)
+        message.time = readTime(fields);
+        if (message.time >= 0 && message.time < MaxTime)
             message.kind = Message::Kind::Text;
     }
     return message;
@@ -113,13 +142,12 @@ static Message readMessage(const SerializedObjectPtr& fields)
 Message decode(const std::string& data)
 {
     Message message;
-    if (data.size() > MaxMessageSize || isNestedTooDeeply(data))
+    if (data.size() > MaxMessageSize)
         return message;
 
     try
     {
-        const auto read = Procedure([&message](const SerializedObjectPtr& fields) { message = readMessage(fields); });
-        JsonDeserializer().callCustomProc(read, String(data));
+        readJson(data, [&message](const SerializedObjectPtr& fields) { message = readMessage(fields); });
     }
     catch (const DaqException&)
     {

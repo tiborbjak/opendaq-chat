@@ -1,5 +1,6 @@
 #include "chat.h"
 
+#include <coreobjects/callable_info_factory.h>
 #include <coreobjects/permission_mask_builder_factory.h>
 #include <coreobjects/permissions_builder_factory.h>
 #include <opendaq/custom_log.h>
@@ -96,6 +97,7 @@ Chat::Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler
     client = createBuilder().build();
 
     manageThread = std::thread(&Chat::managePeers, this);
+    historyThread = std::thread(&Chat::fetchHistories, this);
     messageThread = std::thread(&Chat::exchangeMessages, this);
 }
 
@@ -112,13 +114,14 @@ void Chat::close()
             return;
     }
     changed.notify_all();
-    for (auto* thread : {&manageThread, &messageThread})
+    for (auto* thread : {&manageThread, &historyThread, &messageThread})
     {
         if (thread->joinable())
             thread->join();
     }
     peers.clear();
     devicesToRemove.clear();
+    peersToFetch.clear();
     client.release();
     outbox.release();
     server.release();
@@ -144,6 +147,9 @@ void Chat::startServer(const InstanceBuilderPtr& builder, const std::vector<Int>
     const auto descriptor = DataDescriptorBuilder().setSampleType(SampleType::UInt8).build();
     outbox = SignalWithDescriptor(server.getContext(), descriptor, signals, "outbox");
     signals.addItem(outbox);
+
+    rootDevice.addProperty(FunctionProperty("History", FunctionInfo(ctString)));
+    rootDevice.setPropertyValue("History", Function([history = history] { return String(history->dump()); }));
 
     // Otherwise peers can change this device, and even make it connect to others.
     const auto readOnly = PermissionMaskBuilder().read().execute();
@@ -222,6 +228,11 @@ std::string Chat::who()
     }
     json.endList();
     return json.getOutput();
+}
+
+std::string Chat::getHistory(Int count)
+{
+    return history->last(count);
 }
 
 void Chat::managePeers()
@@ -323,6 +334,8 @@ std::string Chat::addPeer(const std::string& connectionString)
     {
         std::scoped_lock lock(mutex);
         peers.emplace(peer->serial, peer);
+        if (peersToFetch.size() < MaxWaiting)
+            peersToFetch.push_back(peer);
         hearsChanged = true;
     }
     changed.notify_all();
@@ -359,6 +372,43 @@ Chat::PeerPtr Chat::subscribe(const DevicePtr& device)
     return std::make_shared<Peer>(Peer{peerSerial, cleanName(device.getName()), device, reader});
 }
 
+void Chat::fetchHistories()
+{
+    while (true)
+    {
+        PeerPtr peer;
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [this] { return closing || !peersToFetch.empty(); });
+            if (closing)
+                return;
+            peer = peersToFetch.front();
+            peersToFetch.pop_front();
+        }
+        try
+        {
+            fetchHistory(peer->device);
+        }
+        catch (const std::exception& e)
+        {
+            LOG_W("No history from {}: {}", peer->name, clean(e.what()));
+        }
+    }
+}
+
+void Chat::fetchHistory(const DevicePtr& device)
+{
+    // Older versions of the app don't have it.
+    if (!device.hasProperty("History"))
+        return;
+
+    const FunctionPtr fetch = device.getPropertyValue("History");
+    const StringPtr data = fetch.call();
+    const auto messages = history->merge(data.toStdString());
+    if (!messages.empty())
+        addEvent(encode("event", "history_merged", "messages", messages));
+}
+
 void Chat::exchangeMessages()
 {
     while (!closing)
@@ -385,26 +435,13 @@ void Chat::exchangeMessages()
     }
 }
 
-static std::string encodeEvent(const std::string& serial, const std::string& name, const Message& message, bool own, bool alone)
-{
-    const auto json = JsonSerializer();
-    json.startObject();
-    writeFields(json, "event", "message", "own", own, "alone", alone);
-    json.key("message");
-    json.startObject();
-    writeFields(json, "serial", serial, "name", name, "time", message.time, "text", message.text);
-    json.endObject();
-    json.endObject();
-    return json.getOutput();
-}
-
 void Chat::sendText(const Message& message)
 {
+    // Kept before it is sent, so a peer that connects in between doesn't miss it.
+    const Entry entry{serial, name, message.time, message.text};
+    history->add(entry);
     sendData(encode("time", message.time, "text", message.text, "number", ++sentCount));
-
-    const auto all = getPeers();
-    const bool alone = std::none_of(all.begin(), all.end(), [](const PeerPtr& peer) { return peer->hearsMe; });
-    addEvent(encodeEvent(serial, name, message, true, alone));
+    addEvent(encode("event", "message", "own", true, "alone", isAlone(), "message", entry));
 }
 
 void Chat::sendHears()
@@ -465,7 +502,11 @@ void Chat::pollPeer(const PeerPtr& peer)
 void Chat::receive(const PeerPtr& peer, const Message& message)
 {
     if (message.kind == Message::Kind::Text)
-        addEvent(encodeEvent(peer->serial, peer->name, message, false, false));
+    {
+        const Entry entry{peer->serial, peer->name, message.time, message.text};
+        if (history->add(entry))
+            addEvent(encode("event", "message", "own", false, "alone", false, "message", entry));
+    }
     else if (message.kind == Message::Kind::Hears)
         setHearsMe(peer, std::count(message.serials.begin(), message.serials.end(), serial) > 0);
 }
@@ -518,6 +559,13 @@ bool Chat::isKnown(const std::string& peerSerial)
 {
     std::scoped_lock lock(mutex);
     return peers.count(peerSerial) > 0;
+}
+
+// Returns whether nobody hears this user.
+bool Chat::isAlone()
+{
+    const auto all = getPeers();
+    return std::none_of(all.begin(), all.end(), [](const PeerPtr& peer) { return peer->hearsMe; });
 }
 
 END_NAMESPACE_CHAT_MODULE

@@ -4,6 +4,7 @@
 #include <coretypes/coretypes.h>
 #include <coretypes/json_serializer_factory.h>
 
+#include <functional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -36,30 +37,55 @@ std::string clean(const std::string& text, SizeT maxLength = MaxMessageSize);
 std::string cleanName(const std::string& name);
 
 /*!
+ * @brief Returns whether a message can have this author's serial number and time.
+ */
+bool isPlausible(const std::string& serial, double time);
+
+/*!
+ * @brief Returns the time to the microsecond, as the app has it.
+ *
+ * The author and the time identify a message, so the result must be the same number everywhere.
+ */
+double roundTime(double time);
+
+/*!
+ * @brief Calls the function with the JSON object.
+ * @throws DaqException when the data isn't an object or is nested too deeply.
+ */
+void readJson(const std::string& data, const std::function<void(const SerializedObjectPtr&)>& read);
+double readTime(const SerializedObjectPtr& fields);
+
+/*!
  * @brief Returns the message in the JSON object, which is of an unknown kind when it is malformed.
  */
 Message decode(const std::string& data);
 
-template <typename Value, typename... Rest>
-void writeFields(const SerializerPtr& json, const char* key, const Value& value, const Rest&... rest)
+// Types of this module have an overload of their own.
+template <typename Value>
+void writeValue(const SerializerPtr& json, const Value& value)
 {
-    json.key(key);
     if constexpr (std::is_same_v<Value, bool>)
         json.writeBool(value);
     else if constexpr (std::is_floating_point_v<Value>)
         json.writeFloat(value);
     else if constexpr (std::is_integral_v<Value>)
         json.writeInt(value);
-    else if constexpr (std::is_same_v<Value, std::vector<std::string>>)
+    else if constexpr (std::is_convertible_v<const Value&, std::string>)
+        json.writeString(std::string(value));
+    else
     {
         json.startList();
         for (const auto& item : value)
-            json.writeString(item);
+            writeValue(json, item);
         json.endList();
     }
-    else
-        json.writeString(std::string(value));
+}
 
+template <typename Value, typename... Rest>
+void writeFields(const SerializerPtr& json, const char* key, const Value& value, const Rest&... rest)
+{
+    json.key(key);
+    writeValue(json, value);
     if constexpr (sizeof...(rest) > 0)
         writeFields(json, rest...);
 }

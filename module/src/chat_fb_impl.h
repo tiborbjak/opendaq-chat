@@ -9,7 +9,8 @@ BEGIN_NAMESPACE_CHAT_MODULE
 /*!
  * @brief One user in a chat room.
  *
- * `Send` and `Connect` return at once whether the argument is valid, and `Who` returns a JSON list of the people.
+ * `Send` and `Connect` return at once whether the argument is valid.
+ * `Who` and `History` return a JSON list, of the people and of the last messages.
  * What happens is sent as one JSON string each on the signal `events`.
  */
 class ChatFbImpl final : public FunctionBlock

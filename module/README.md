@@ -1,7 +1,7 @@
 # The chat as an openDAQ module
 
 A function block, `OpenDAQChat`, that joins a room and chats with the app and with other modules.
-It can't do yet what isn't listed here. Peers see it as an older version of the app without `History` and `Deliver`.
+It can't do yet what isn't listed here. Peers see it as an older version of the app without `Deliver`.
 
 | | |
 |---|---|
@@ -10,7 +10,11 @@ It can't do yet what isn't listed here. Peers see it as an older version of the 
 | `Send(Text)` | false if the text is empty or too long, or if 100 are waiting |
 | `Connect(Address)` | false if malformed or if 100 are waiting; the rest comes as the event `connection` |
 | `Who()` | a JSON list of the people, me first |
-| Signal `events` | one JSON string for each `message`, `joined`, `left` and `connection`, as in [AGENTS.md](../AGENTS.md) |
+| `History(Count)` | a JSON list of the last messages, by time, of the 200 that are kept |
+| Signal `events` | one JSON string for each `message`, `joined`, `left`, `connection` and `history_merged`, as in [AGENTS.md](../AGENTS.md) |
+
+After connecting to a peer, it fetches the messages from before, and passes on its own to those who come later.
+Removing the function block then can take up to 10 seconds, until the peer answers or openDAQ gives up.
 
 Up to 1000 events wait until a reader is connected. `tests/chat_host.py` shows how a frontend uses it.
 **Remove the function block before the process ends.** openDAQ can crash when an instance is still alive then.

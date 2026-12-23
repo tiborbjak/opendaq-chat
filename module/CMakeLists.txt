@@ -7,6 +7,7 @@ add_library(chat_module SHARED src/module_dll.cpp
                                src/chat_module_impl.cpp
                                src/chat_fb_impl.cpp
                                src/chat.cpp
+                               src/history.cpp
                                src/messages.cpp
 )
 
