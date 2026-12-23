@@ -9,15 +9,25 @@ It can't do yet what isn't listed here. Peers see it as an older version of the 
 | Read-only properties | `UserName`, `Serial`, `Port` |
 | `Send(Text)` | false if the text is empty or too long, or if 100 are waiting |
 | `Connect(Address)` | false if malformed or if 100 are waiting; the rest comes as the event `connection` |
+| `React(Serial, Time, Emoji)` | reacts to the message of this author and time, or takes the same reaction back; false if that isn't possible or if 100 are waiting |
 | `Who()` | a JSON list of the people, me first |
 | `History(Count)` | a JSON list of the last messages, by time, of the 200 that are kept |
-| Signal `events` | one JSON string for each `message`, `joined`, `left`, `connection` and `history_merged`, as in [AGENTS.md](../AGENTS.md) |
+| Signal `events` | one JSON string for each `message`, `reaction`, `joined`, `left`, `connection` and `history_merged`, as in [AGENTS.md](../AGENTS.md) |
 
 After connecting to a peer, it fetches the messages from before, and passes on its own to those who come later.
 Removing the function block then can take up to 10 seconds, until the peer answers or openDAQ gives up.
 
 Up to 1000 events wait until a reader is connected. `tests/chat_host.py` shows how a frontend uses it.
 **Remove the function block before the process ends.** openDAQ can crash when an instance is still alive then.
+
+## Emoji
+
+A reaction has to be one of the emoji in the Python package `emoji`, as in the app. `src/emojis.h` holds that table, which adds
+70 kB to the module. A test fails when it differs from the installed package. This updates it:
+
+```bash
+.venv/bin/python module/tools/make_emojis.py
+```
 
 ## Build and test
 

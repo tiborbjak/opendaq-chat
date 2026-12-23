@@ -194,7 +194,7 @@ bool Chat::send(const std::string& text)
     const Message message{Message::Kind::Text, static_cast<double>(now.count()) / 1e6, clean(text), {}};
     if (message.text.empty() || encode("text", message.text).size() > MaxMessageSize - 100)
         return false;
-    return enqueue(textsToSend, message);
+    return enqueue(messagesToSend, message);
 }
 
 bool Chat::connect(const std::string& address)
@@ -207,6 +207,29 @@ bool Chat::connect(const std::string& address)
     const std::string portText = match[4].matched ? match[4].str() : DefaultPort;
     const int number = std::stoi(portText);
     return number > 0 && number < 65536 && enqueue(addresses, match[1].str() + ":" + portText);
+}
+
+bool Chat::react(const std::string& author, double time, const std::string& emoji)
+{
+    if (!isEmoji(emoji))
+        return false;
+
+    Message reaction;
+    reaction.kind = Message::Kind::Reaction;
+    reaction.time = roundTime(time);
+    reaction.text = emoji;
+    reaction.author = author;
+    {
+        std::scoped_lock lock(mutex);
+        if (closing || messagesToSend.size() >= MaxWaiting)
+            return false;
+        reaction.isRemoval = history->hasReacted(serial, reaction);
+        if (!history->react(serial, reaction))
+            return false;
+        messagesToSend.push_back(reaction);
+    }
+    changed.notify_all();
+    return true;
 }
 
 std::string Chat::who()
@@ -413,16 +436,21 @@ void Chat::exchangeMessages()
 {
     while (!closing)
     {
-        std::deque<Message> texts;
+        std::deque<Message> messages;
         {
             std::unique_lock lock(mutex);
-            changed.wait_for(lock, PollInterval, [this] { return closing || !textsToSend.empty() || hearsChanged; });
-            texts.swap(textsToSend);
+            changed.wait_for(lock, PollInterval, [this] { return closing || !messagesToSend.empty() || hearsChanged; });
+            messages.swap(messagesToSend);
         }
         try
         {
-            for (const auto& text : texts)
-                sendText(text);
+            for (const auto& message : messages)
+            {
+                if (message.kind == Message::Kind::Text)
+                    sendText(message);
+                else
+                    sendReaction(message);
+            }
             for (const auto& peer : getPeers())
                 pollPeer(peer);
             sendHears();
@@ -438,10 +466,17 @@ void Chat::exchangeMessages()
 void Chat::sendText(const Message& message)
 {
     // Kept before it is sent, so a peer that connects in between doesn't miss it.
-    const Entry entry{serial, name, message.time, message.text};
+    Entry entry{serial, name, message.time, message.text};
     history->add(entry);
     sendData(encode("time", message.time, "text", message.text, "number", ++sentCount));
     addEvent(encode("event", "message", "own", true, "alone", isAlone(), "message", entry));
+}
+
+void Chat::sendReaction(const Message& reaction)
+{
+    const auto* kind = reaction.isRemoval ? "took_back" : "reaction";
+    sendData(encode(kind, reaction.text, "serial", reaction.author, "time", reaction.time, "number", ++sentCount));
+    addReaction(serial, name, reaction, true);
 }
 
 void Chat::sendHears()
@@ -503,9 +538,14 @@ void Chat::receive(const PeerPtr& peer, const Message& message)
 {
     if (message.kind == Message::Kind::Text)
     {
-        const Entry entry{peer->serial, peer->name, message.time, message.text};
+        Entry entry{peer->serial, peer->name, message.time, message.text};
         if (history->add(entry))
             addEvent(encode("event", "message", "own", false, "alone", false, "message", entry));
+    }
+    else if (message.kind == Message::Kind::Reaction)
+    {
+        if (history->react(peer->serial, message) || !history->find(message.author, message.time))
+            addReaction(peer->serial, peer->name, message, false);
     }
     else if (message.kind == Message::Kind::Hears)
         setHearsMe(peer, std::count(message.serials.begin(), message.serials.end(), serial) > 0);
@@ -544,6 +584,17 @@ void Chat::addEvent(const std::string& event)
 {
     std::scoped_lock lock(mutex);
     events.push_back(event);
+}
+
+void Chat::addReaction(const std::string& peerSerial, const std::string& peerName, const Message& reaction, bool own)
+{
+    const auto json = JsonSerializer();
+    json.startObject();
+    writeFields(json, "event", "reaction", "serial", peerSerial, "name", peerName);
+    writeFields(json, "emoji", reaction.text, "removed", reaction.isRemoval);
+    writeFields(json, "message", history->find(reaction.author, reaction.time), "own", own, "alone", own && isAlone());
+    json.endObject();
+    addEvent(json.getOutput());
 }
 
 std::vector<Chat::PeerPtr> Chat::getPeers()

@@ -70,6 +70,8 @@ public:
     // These return false when the argument isn't valid or too much is waiting already.
     bool send(const std::string& text);
     bool connect(const std::string& address);
+    // The same reaction again takes it back.
+    bool react(const std::string& author, double time, const std::string& emoji);
     std::string who();
     std::string getHistory(Int count);
 
@@ -95,6 +97,7 @@ private:
 
     void exchangeMessages();
     void sendText(const Message& message);
+    void sendReaction(const Message& reaction);
     void sendHears();
     void sendData(const std::string& data);
     void pollPeer(const PeerPtr& peer);
@@ -102,6 +105,7 @@ private:
     void setHearsMe(const PeerPtr& peer, bool hearsMe);
     void sendEvents();
     void addEvent(const std::string& event);
+    void addReaction(const std::string& peerSerial, const std::string& peerName, const Message& reaction, bool own);
     std::vector<PeerPtr> getPeers();
     bool isKnown(const std::string& peerSerial);
     bool isAlone();
@@ -123,7 +127,7 @@ private:
     std::atomic<bool> closing{false};
     bool hearsChanged{false};
     std::map<std::string, PeerPtr> peers;
-    std::deque<Message> textsToSend;
+    std::deque<Message> messagesToSend;
     std::deque<std::string> addresses;
     std::deque<DevicePtr> devicesToRemove;
     std::deque<PeerPtr> peersToFetch;

@@ -2,6 +2,7 @@
 
 The module must be built first. OPENDAQ_CHAT_MODULE_PATH is the folder with it, module/build/modules by default.
 """
+import importlib.util
 import json
 import os
 import random
@@ -20,7 +21,9 @@ os.environ.setdefault("OPENDAQ_CHAT_TEST_PORT", "9800")
 from test_app import PORT, PORTS_ARE_SHARED, TIMEOUT, WINDOWS, Process  # noqa: E402
 from test_core import Core  # noqa: E402
 
-from opendaq_chat.core.history import MAX_ENTRIES, MAX_SHOWN, History  # noqa: E402
+from emoji import EMOJI_DATA  # noqa: E402
+
+from opendaq_chat.core.history import MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History  # noqa: E402
 from opendaq_chat.core.messages import MAX_CLOCK_DIFFERENCE  # noqa: E402
 
 MODULES = os.environ.get("OPENDAQ_CHAT_MODULE_PATH", str(ROOT / "module/build/modules"))
@@ -157,13 +160,29 @@ class ModuleTest(unittest.TestCase):
         self.assertTrue(core.call("send", "from the app"))
         got = host.message("mod", "from the app")["message"]
         self.assertEqual({**got, "reactions": {}}, core.call("history", 1)[0])
+        self.check_reactions(host, "mod", core, sent, got)
         # The module skips what it doesn't know.
-        self.assertTrue(core.call("react", mod_serial, sent["time"], "\U0001f44d"))
         core.call("share", True)
         self.assertTrue(core.call("send", "after"))
         host.message("mod", "after")
         self.assertEqual(len(host.events("mod", "message")), 3)
         self.assertEqual([each["hears_me"] for each in core.call("who")], [True, True])
+
+    def check_reactions(self, host, key, core, *messages):
+        """Lets both react to these messages and take it back."""
+        for message in messages:
+            serial, sent = message["serial"], message["time"]
+            mine, both = {"\u2764\ufe0f": 1}, {"\u2764\ufe0f": 1, "\U0001f44d\U0001f3fd": 1}
+            steps = ((True, "\u2764\ufe0f", False, mine), (False, "\U0001f44d\U0001f3fd", False, both),
+                     (True, "\u2764\ufe0f", True, {"\U0001f44d\U0001f3fd": 1}), (False, "\U0001f44d\U0001f3fd", True, {}))
+            for by_module, emoji, removed, counts in steps:
+                react = (lambda *args: host.call(key, "React", *args)) if by_module else (lambda *args: core.call("react", *args))
+                self.assertTrue(react(serial, sent, emoji))
+                contents = {"serial": host.do("get", key, "Serial") if by_module else core.serial, "emoji": emoji,
+                            "name": key if by_module else "app", "removed": removed, "alone": False,
+                            "message": {**message, "reactions": counts}}
+                host.event(key, "reaction", own=by_module, **contents)
+                core.event("reaction", own=not by_module, **contents)
 
     def test_app_joins_the_module(self):
         host = Host(self)
@@ -274,8 +293,18 @@ class ModuleTest(unittest.TestCase):
         app.call("send", "from the app")
         ana.connect("ana", PORT + 1)
         self.assertEqual([each["text"] for each in ana.event("ana", "history_merged")["messages"]], ["from the app"])
+        app.event("connection", result="connected") if app.call("connect", f"127.0.0.1:{PORT}") else self.fail()
+        app.event("history_merged")
+        ana.event("ana", "joined")
         messages = ana.history("ana")
         self.assertEqual([each["text"] for each in messages], ["from the module \u2764\ufe0f", "from the app"])
+        for message in messages:
+            self.assertTrue(ana.call("ana", "React", message["serial"], message["time"], "\U0001f389"))
+            app.event("reaction", message={**message, "reactions": {"\U0001f389": 1}})
+            self.assertTrue(app.call("react", message["serial"], message["time"], "\U0001f389"))
+            message["reactions"] = {"\U0001f389": 2}
+            ana.event("ana", "reaction", message=message)
+        self.assertEqual(ana.history("ana"), messages)
         # Each of these only knows the one before it.
         late.add("late", self.room, PORT + 2)
         late.connect("late", PORT)
@@ -283,7 +312,12 @@ class ModuleTest(unittest.TestCase):
         last.call("connect", f"127.0.0.1:{PORT + 2}")
         self.assertEqual(last.event("history_merged")["messages"], messages)
         self.assertEqual(last.call("history", 5), messages)
-        self.assertEqual(late.history("late", 1), messages[1:])
+        # The reactions of the others are known one by one, so a new one adds to them.
+        self.assertTrue(last.call("react", messages[0]["serial"], messages[0]["time"], "\U0001f389"))
+        late.connect("late", PORT + 3)
+        last.call("react", messages[1]["serial"], messages[1]["time"], "\U0001f389")
+        late.event("late", "reaction", name="last", message={**messages[1], "reactions": {"\U0001f389": 3}})
+        self.assertEqual(late.history("late", 1), [{**messages[1], "reactions": {"\U0001f389": 3}}])
         self.assertEqual(late.history("late", 0) + late.history("late", -1), [])
 
     def test_merges_as_the_app_does(self):
@@ -292,11 +326,18 @@ class ModuleTest(unittest.TestCase):
         changes = [{"serial": 5}, {"serial": ""}, {"serial": "x" * 65}, {"name": None}, {"text": 5}, {"text": "x" * 70000},
                    {"time": "now"}, {"time": None}, {"time": -1}, {"time": now + MAX_CLOCK_DIFFERENCE + 3600},
                    {"serial": "\u202e"}, {"name": "\x1b" + "x" * 100, "text": "a\nb\u202e"}, {"time": 5, "more": [{}]}]
+        good_reactions, emoji = {"\U0001f44d": ["x"]}, list(EMOJI_DATA)
+        changes += [{"text": f"reactions {i}", "reactions": each} for i, each in enumerate((
+            None, 5, "\U0001f44d", ["\U0001f44d"], {}, good_reactions, {"\U0001f44d" * 2: ["x"], "\x1b[2J": ["x"], "": ["x"]},
+            {"\U0001f389": [], **good_reactions}, {"\U0001f389": "xy", "\U0001f4aa": {"x": 1}, "\U0001f525": None, **good_reactions},
+            {"\U0001f44d": [5, None, ["x"], {}, "", "\x1b", "x" * 65, "x", "x"], "\u2764\ufe0f": ["y"]},
+            {each: [f"z{n}" for n in range(MAX_REACTORS + 1)] for each in emoji[:MAX_EMOJI + 1]}))]
         missing = [{key: good[key] for key in good if key != left_out} for left_out in good]
         strange = [5, None, "text", [], [good], {}, True, 1.5, *missing, *({**good, **change} for change in changes), good]
         # Many have the same time, and some are the same message under another name.
         many = [{"serial": random.choice("ab"), "name": random.choice("xy"), "time": now - random.randrange(300),
-                 "text": random.choice("cd")} for _ in range(MAX_ENTRIES + 50)]
+                 "text": random.choice("cd"), "reactions": {
+                     each: random.choices("uvwxyz", k=3) for each in random.sample(emoji[:30], random.randrange(8))}} for _ in range(MAX_ENTRIES + 50)]
         rejected = ["", "{}", "5", "[", "[" * 100000, "[PADDING]"]
         dumps = [json.dumps(strange), json.dumps(many[:120]), *rejected, json.dumps(many)]
         host, app, expected = Host(self), History(), []
@@ -358,6 +399,101 @@ class ModuleTest(unittest.TestCase):
         app = self.core("app", PORT + 1, False)
         app.call("connect", f"127.0.0.1:{PORT}")
         self.assertEqual([each["text"] for each in app.event("history_merged")["messages"]], texts[2:])
+
+    def test_history_drops_reactions_before_messages(self):
+        now, host = time.time(), Host(self)
+        host.add("ana", self.room, PORT)
+        # Each message has 10 kB of reactions.
+        reactions = {emoji: [f"{i:064}" for i in range(MAX_REACTORS)] for emoji in "\U0001f44d\U0001f389\U0001f4aa"}
+        for i in range(3):
+            messages = [{"serial": "a", "name": "ana", "time": now + 10 * i + j, "text": "x", "reactions": reactions} for j in range(10)]
+            self.rogue(PORT + 2 + i, json.dumps(messages, ensure_ascii=False))
+            host.connect("ana", PORT + 2 + i)
+            host._find(lambda: host.events("ana", "history_merged")[i:])
+        app = self.core("app", PORT + 1, False)
+        app.call("connect", f"127.0.0.1:{PORT}")
+        app.event("history_merged")
+        with_reactions = [bool(each["reactions"]) for each in app.call("history", 100)]
+        self.assertEqual(len(with_reactions), 30)
+        self.assertEqual(with_reactions, sorted(with_reactions))
+        self.assertGreater(sum(with_reactions), 20)
+        self.assertLess(sum(with_reactions), 30)
+
+    def test_reactions(self):
+        host, app = Host(self), self.core("app", PORT + 1, False)
+        app.call("send", "old")
+        serial = host.add("mod", self.room, PORT)
+        host.connect("mod", PORT + 1)
+        app.call("connect", f"127.0.0.1:{PORT}")
+        [old] = host.event("mod", "history_merged")["messages"]
+        host.event("mod", "joined")
+        app.event("joined")
+        self.check_reactions(host, "mod", app, old)
+
+        # One that the app doesn't know, as it has only just connected to this rogue.
+        rogue = self.rogue(PORT + 2)
+        host.connect("mod", PORT + 2)
+        rogue.send(json.dumps({"text": "only here", "time": time.time()}).encode().hex())
+        message = host.message("mod", "only here")["message"]
+        self.assertTrue(host.call("mod", "React", message["serial"], message["time"], "\U0001f44d"))
+        app.event("reaction", serial=serial, emoji="\U0001f44d", removed=False, message={}, own=False)
+
+        for bad in ((message["serial"], message["time"] + 1, "\U0001f44d"), ("x", message["time"], "\U0001f44d"),
+                    (message["serial"], message["time"], ":tada:"), (message["serial"], message["time"], "\U0001f44d" * 2),
+                    (message["serial"], message["time"], "")):
+            self.assertFalse(host.call("mod", "React", *bad))
+        others = [emoji for emoji in EMOJI_DATA if emoji != "\U0001f44d"][:MAX_EMOJI]
+        self.assertEqual([host.call("mod", "React", message["serial"], message["time"], emoji) for emoji in others],
+                         [True] * (MAX_EMOJI - 1) + [False])
+        self.assertEqual(sum(host.history("mod", 1)[0]["reactions"].values()), MAX_EMOJI)
+
+    def test_knows_the_same_emoji_as_the_app(self):
+        path = ROOT / "module/tools/make_emojis.py"
+        spec = importlib.util.spec_from_file_location("make_emojis", path)
+        spec.loader.exec_module(tool := importlib.util.module_from_spec(spec))
+        self.assertEqual(tool.HEADER.read_text(encoding="utf-8"), tool.make(), f"run {path}")
+
+        # All of them, and what is almost one.
+        known = list(EMOJI_DATA)
+        texts = [*known, *(each[:-1] for each in known), *(each + "\ufe0f" for each in known), *(" " + each for each in known),
+                 *(first + second for first, second in zip(known, known[1:])), *(f"{a} {b}" for a, b in zip(known, known[1:]))]
+        rogue, host = self.rogue(PORT + 1), Host(self)
+        host.add("ana", self.room, PORT)
+        host.connect("ana", PORT + 1)
+        for text in texts:
+            rogue.send(json.dumps({"reaction": text, "serial": "x", "time": 1}).encode().hex())
+        rogue.send(json.dumps({"text": "last", "time": 1}).encode().hex())
+        host.message("ana", "last")
+        self.assertEqual([each["emoji"] for each in host.events("ana", "reaction")], [text for text in texts if text in EMOJI_DATA])
+
+    def test_malformed_reactions(self):
+        rogue, host = self.rogue(PORT + 1), Host(self)
+        host.add("ana", self.room, PORT)
+        host.connect("ana", PORT + 1)
+        good = {"reaction": "\U0001f44d", "serial": "a", "time": 1}
+        changes = [*({"reaction": bad} for bad in ("", "a", "\u200d", 5, None, ["\U0001f44d"], {})),
+                   *({"serial": bad} for bad in ("", "x" * 65, "\x1b", 5, None, ["a"], {"a": 1})),
+                   *({"time": bad} for bad in ("1", None, True, -1, float("nan"), 1e400, 10 ** 400, [1],
+                                               time.time() + MAX_CLOCK_DIFFERENCE + 60))]
+        missing = [{key: good[key] for key in good if key != left_out} for left_out in ("serial", "time")]
+        for bad in (*missing, *({**good, **change} for change in changes)):
+            for kind in ("reaction", "took_back"):
+                rogue.send(json.dumps(bad).replace('"reaction"', f'"{kind}"').encode().hex())
+        rogue.send(json.dumps(good).encode().hex())
+        host.event("ana", "reaction", emoji="\U0001f44d", removed=False, message={})
+        rogue.send(json.dumps(good).replace("reaction", "took_back").encode().hex())
+        host.event("ana", "reaction", emoji="\U0001f44d", removed=True, message={})
+        self.assertEqual(len(host.events("ana", "reaction")), 2)
+
+        # The same again changes nothing, and neither does taking back what isn't there.
+        now = time.time()
+        rogue.send(json.dumps({"text": "hi", "time": now}).encode().hex())
+        serial = host.message("ana", "hi")["message"]["serial"]
+        for kind in ("took_back", "reaction", "reaction", "took_back", "took_back"):
+            rogue.send(json.dumps({kind: "\U0001f44d", "serial": serial, "time": now}).encode().hex())
+        rogue.send(json.dumps({"text": "last", "time": now}).encode().hex())
+        host.message("ana", "last")
+        self.assertEqual([each["message"]["reactions"] for each in host.events("ana", "reaction")[2:]], [{"\U0001f44d": 1}, {}])
 
     def test_times_are_the_same_as_in_the_app(self):
         now = time.time()

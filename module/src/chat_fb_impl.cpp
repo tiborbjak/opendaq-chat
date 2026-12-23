@@ -104,6 +104,16 @@ void ChatFbImpl::initProperties()
     addCommand("Send", "Text", &Chat::send);
     addCommand("Connect", "Address", &Chat::connect);
 
+    const auto react = Function(
+        [weakChat](const StringPtr& serial, const BaseObjectPtr& time, const StringPtr& emoji)
+        {
+            const auto chat = weakChat.lock();
+            return chat && chat->react(serial, time, emoji);
+        });
+    const auto reactArguments =
+        List<IArgumentInfo>(ArgumentInfo("Serial", ctString), ArgumentInfo("Time", ctFloat), ArgumentInfo("Emoji", ctString));
+    addFunction("React", FunctionInfo(ctBool, reactArguments), react);
+
     const auto who = Function(
         [weakChat]
         {

@@ -18,14 +18,19 @@ struct Message
     {
         Unknown,
         Text,
-        Hears
+        Hears,
+        Reaction
     };
 
     Kind kind{Kind::Unknown};
     double time{0};
+    // The emoji of a reaction.
     std::string text;
     // The peers that the sender receives messages from.
     std::vector<std::string> serials;
+    // The author of the message that a reaction is for, which `time` belongs to as well.
+    std::string author;
+    bool isRemoval{false};
 };
 
 static constexpr SizeT MaxMessageSize = 64 * 1024;
@@ -35,6 +40,13 @@ static constexpr SizeT MaxMessageSize = 64 * 1024;
  */
 std::string clean(const std::string& text, SizeT maxLength = MaxMessageSize);
 std::string cleanName(const std::string& name);
+
+/*!
+ * @brief Returns whether the text is exactly one emoji that the app knows.
+ */
+bool isEmoji(const std::string& text);
+
+bool isSerial(const std::string& serial);
 
 /*!
  * @brief Returns whether a message can have this author's serial number and time.

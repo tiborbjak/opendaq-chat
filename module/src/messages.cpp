@@ -1,9 +1,12 @@
 #include "messages.h"
+#include "emojis.h"
 
 #include <coretypes/json_deserializer_factory.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 
 BEGIN_NAMESPACE_CHAT_MODULE
 
@@ -73,13 +76,25 @@ std::string cleanName(const std::string& name)
     return cleaned.empty() ? "anonymous" : cleaned;
 }
 
+bool isEmoji(const std::string& text)
+{
+    if (text.empty() || text.find(' ') != std::string::npos)
+        return false;
+    // The character after the space, so the row that starts with the emoji comes before it.
+    const auto next = std::upper_bound(std::begin(EmojiRows), std::end(EmojiRows), " " + text + "!");
+    return next != std::begin(EmojiRows) && std::prev(next)->find(" " + text + " ") != std::string_view::npos;
+}
+
+bool isSerial(const std::string& serial)
+{
+    return !serial.empty() && clean(serial, MaxSerialLength) == serial;
+}
+
 bool isPlausible(const std::string& serial, double time)
 {
-    if (serial.empty() || clean(serial, MaxSerialLength) != serial)
-        return false;
     // A time far in the future would keep a message at the end of the history.
     const std::chrono::duration<double> now = std::chrono::system_clock::now().time_since_epoch();
-    return time >= 0 && time <= now.count() + MaxClockDifference;
+    return isSerial(serial) && time >= 0 && time <= now.count() + MaxClockDifference;
 }
 
 double roundTime(double time)
@@ -128,6 +143,15 @@ static Message readMessage(const SerializedObjectPtr& fields)
         for (SizeT i = 0; i < serials.getCount(); i++)
             message.serials.push_back(serials.readString());
         message.kind = Message::Kind::Hears;
+    }
+    else if (fields.hasKey("reaction") || fields.hasKey("took_back"))
+    {
+        message.isRemoval = !fields.hasKey("reaction");
+        message.text = fields.readString(message.isRemoval ? "took_back" : "reaction").toStdString();
+        message.author = fields.readString("serial").toStdString();
+        message.time = readTime(fields);
+        if (isEmoji(message.text) && isPlausible(message.author, message.time))
+            message.kind = Message::Kind::Reaction;
     }
     else if (fields.hasKey("text"))
     {
