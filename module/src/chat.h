@@ -1,0 +1,126 @@
+#pragma once
+#include "messages.h"
+
+#include <opendaq/instance_builder_ptr.h>
+#include <opendaq/instance_ptr.h>
+#include <opendaq/logger_component_ptr.h>
+#include <opendaq/packet_reader_ptr.h>
+#include <opendaq/signal_config_ptr.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <thread>
+
+BEGIN_NAMESPACE_CHAT_MODULE
+
+/*!
+ * @brief Another user in the room that this one is connected to.
+ */
+struct Peer
+{
+    std::string serial;
+    std::string name;
+    DevicePtr device;
+    PacketReaderPtr reader;
+    bool hearsMe{false};
+};
+
+struct ChatConfig
+{
+    std::string name;
+    std::string manufacturer;
+    std::vector<Int> ports;
+    bool discovery;
+    std::string logFile;
+};
+
+/*!
+ * @brief One user in a room, with openDAQ instances of its own.
+ *
+ * Peers connect to the server instance, whose root device has the signal `outbox`.
+ * The client instance connects to the peers, so they don't appear in the tree of either the server or the host.
+ *
+ * One thread finds and connects peers, which can block for seconds. The other sends, receives and reports events.
+ * `mutex` is never held while a component or the event handler is called, so the public functions never wait for either.
+ */
+class Chat
+{
+public:
+    // Every manufacturer starts with this, which keeps real devices out of any room.
+    static constexpr const char* RoomPrefix = "opendaq-chat";
+
+    // Returns false when nobody listens, and then gets the event again later.
+    using EventHandler = std::function<bool(const std::string& event)>;
+
+    /*!
+     * @brief Serves on the first of the ports that is free, and looks for peers.
+     * @throws InvalidParameterException when the manufacturer doesn't have the prefix.
+     */
+    Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler onEvent);
+    ~Chat();
+
+    void close();
+
+    // These return false when the argument isn't valid or too much is waiting already.
+    bool send(const std::string& text);
+    bool connect(const std::string& address);
+    std::string who();
+
+    const std::string name;
+    const std::string serial;
+    Int port{0};
+
+private:
+    using PeerPtr = std::shared_ptr<Peer>;
+
+    void startServer(const InstanceBuilderPtr& builder, const std::vector<Int>& ports);
+    template <typename T>
+    bool enqueue(std::deque<T>& queue, const T& item);
+
+    void managePeers();
+    void scan();
+    void connectTo(const std::string& address);
+    std::string addPeer(const std::string& connectionString);
+    PeerPtr subscribe(const DevicePtr& device);
+
+    void exchangeMessages();
+    void sendText(const Message& message);
+    void sendHears();
+    void sendData(const std::string& data);
+    void pollPeer(const PeerPtr& peer);
+    void receive(const PeerPtr& peer, const Message& message);
+    void setHearsMe(const PeerPtr& peer, bool hearsMe);
+    void sendEvents();
+    void addEvent(const std::string& event);
+    std::vector<PeerPtr> getPeers();
+    bool isKnown(const std::string& peerSerial);
+
+    const std::string manufacturer;
+    const bool discovery;
+    const EventHandler onEvent;
+    LoggerComponentPtr loggerComponent;
+
+    InstancePtr server;
+    InstancePtr client;
+    SignalConfigPtr outbox;
+    Int sentCount{0};
+
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::atomic<bool> closing{false};
+    bool hearsChanged{false};
+    std::map<std::string, PeerPtr> peers;
+    std::deque<Message> textsToSend;
+    std::deque<std::string> addresses;
+    std::deque<DevicePtr> devicesToRemove;
+    std::deque<std::string> events;
+
+    std::thread manageThread;
+    std::thread messageThread;
+};
+
+END_NAMESPACE_CHAT_MODULE

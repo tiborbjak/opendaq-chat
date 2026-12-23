@@ -1,0 +1,130 @@
+#include "messages.h"
+
+#include <coretypes/json_deserializer_factory.h>
+
+#include <cmath>
+
+BEGIN_NAMESPACE_CHAT_MODULE
+
+static constexpr SizeT MaxNameLength = 32;
+static constexpr int MaxNesting = 8;
+static constexpr double MaxTime = 253402300800;  // the end of the year 9999
+static constexpr char32_t Invalid = 0xFFFD;
+
+// Moves on by one byte when it isn't valid UTF-8.
+static char32_t readCharacter(const std::string& text, SizeT& pos)
+{
+    const auto first = static_cast<unsigned char>(text[pos++]);
+    if (first < 0x80)
+        return first;
+
+    const SizeT more = first >= 0xF0 ? 3 : first >= 0xE0 ? 2 : 1;
+    if (first < 0xC2 || first > 0xF4 || pos + more > text.size())
+        return Invalid;
+
+    char32_t character = first & (0x3F >> more);
+    for (SizeT i = pos; i < pos + more; i++)
+    {
+        if ((text[i] & 0xC0) != 0x80)
+            return Invalid;
+        character = (character << 6) | (text[i] & 0x3F);
+    }
+    const bool isTooLong = character < (more == 3 ? 0x10000u : more == 2 ? 0x800u : 0x80u);
+    if (isTooLong || character > 0x10FFFF || (character >= 0xD800 && character < 0xE000))
+        return Invalid;
+
+    pos += more;
+    return character;
+}
+
+// Control characters, line separators and those that reorder the text around them.
+static bool isUnsafe(char32_t c)
+{
+    return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0x061C || c == 0x200E || c == 0x200F || (c >= 0x2028 && c <= 0x202E) ||
+           (c >= 0x2066 && c <= 0x2069);
+}
+
+std::string clean(const std::string& text, SizeT maxLength)
+{
+    std::string cleaned;
+    bool wasBreak = false;
+    for (SizeT pos = 0, length = 0; pos < text.size() && length < maxLength;)
+    {
+        const auto start = pos;
+        const auto c = readCharacter(text, pos);
+        const bool isBreak = c == '\t' || c == '\r' || c == '\n';
+        if (!isBreak || !wasBreak)
+        {
+            cleaned += isBreak ? " " : (c == Invalid || isUnsafe(c)) ? "\xEF\xBF\xBD" : text.substr(start, pos - start);
+            length++;
+        }
+        wasBreak = isBreak;
+    }
+    cleaned.erase(cleaned.find_last_not_of(' ') + 1);
+    return cleaned.erase(0, cleaned.find_first_not_of(' '));
+}
+
+std::string cleanName(const std::string& name)
+{
+    const auto cleaned = clean(name, MaxNameLength);
+    return cleaned.empty() ? "anonymous" : cleaned;
+}
+
+// The JSON parser is recursive, so deep nesting would overflow the stack.
+static bool isNestedTooDeeply(const std::string& data)
+{
+    int depth = 0;
+    bool inString = false;
+    for (SizeT i = 0; i < data.size() && depth <= MaxNesting; i++)
+    {
+        const char c = data[i];
+        if (inString && c == '\\')
+            i++;
+        else if (c == '"')
+            inString = !inString;
+        else if (!inString)
+            depth += (c == '[' || c == '{') - (c == ']' || c == '}');
+    }
+    return depth > MaxNesting;
+}
+
+static Message readMessage(const SerializedObjectPtr& fields)
+{
+    Message message;
+    if (fields.hasKey("hears"))
+    {
+        const auto serials = fields.readSerializedList("hears");
+        for (SizeT i = 0; i < serials.getCount(); i++)
+            message.serials.push_back(serials.readString());
+        message.kind = Message::Kind::Hears;
+    }
+    else if (fields.hasKey("text"))
+    {
+        message.text = clean(fields.readString("text"));
+        const double time = fields.getType("time") == ctInt ? static_cast<double>(fields.readInt("time")) : fields.readFloat("time");
+        // The author and the time to the microsecond identify a message, and the parser isn't exact.
+        message.time = std::round(time * 1e6) / 1e6;
+        if (time >= 0 && time < MaxTime)
+            message.kind = Message::Kind::Text;
+    }
+    return message;
+}
+
+Message decode(const std::string& data)
+{
+    Message message;
+    if (data.size() > MaxMessageSize || isNestedTooDeeply(data))
+        return message;
+
+    try
+    {
+        const auto read = Procedure([&message](const SerializedObjectPtr& fields) { message = readMessage(fields); });
+        JsonDeserializer().callCustomProc(read, String(data));
+    }
+    catch (const DaqException&)
+    {
+    }
+    return message;
+}
+
+END_NAMESPACE_CHAT_MODULE
