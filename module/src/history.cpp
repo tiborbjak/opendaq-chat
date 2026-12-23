@@ -199,6 +199,7 @@ bool History::add(Entry& entry)
         return true;
 
     std::scoped_lock lock(mutex);
+    hasChanged = true;
     const auto known = findSame(entries, entry);
     if (known == entries.end())
     {
@@ -217,6 +218,7 @@ std::vector<Entry> History::merge(const std::string& data)
     const auto fetched = parse(data);
 
     std::scoped_lock lock(mutex);
+    hasChanged = true;
     std::vector<Entry> added;
     for (const auto& entry : fetched)
     {
@@ -252,6 +254,7 @@ bool History::react(const std::string& serial, const Message& reaction)
     const auto entry = findMessage(reaction.author, reaction.time);
     if (entry == entries.end())
         return false;
+    hasChanged = true;
     return (reaction.isRemoval ? removeReaction : addReaction)(entry->reactions, reaction.text, serial);
 }
 
@@ -286,13 +289,11 @@ void History::insert(Entry entry)
         entries.erase(entries.begin());
 }
 
-std::string History::last(Int count)
+std::vector<Entry> History::last(Int count)
 {
-    const auto json = JsonSerializer();
     std::scoped_lock lock(mutex);
     const auto size = static_cast<Int>(entries.size());
-    writeValue(json, std::vector<Entry>(entries.end() - std::clamp<Int>(count, 0, size), entries.end()));
-    return json.getOutput();
+    return {entries.end() - std::clamp<Int>(count, 0, size), entries.end()};
 }
 
 std::string History::dump()

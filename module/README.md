@@ -12,6 +12,7 @@ It can't do yet what isn't listed here. Peers see it as an older version of the 
 | `React(Serial, Time, Emoji)` | reacts to the message of this author and time, or takes the same reaction back; false if that isn't possible or if 100 are waiting |
 | `Who()` | a JSON list of the people, me first |
 | `History(Count)` | a JSON list of the last messages, by time, of the 200 that are kept |
+| Property `Chat` | the last 15 messages as people read them, for GUIs. It changes at most 5 times a second |
 | Signal `events` | one JSON string for each `message`, `reaction`, `joined`, `left`, `connection` and `history_merged`, as in [AGENTS.md](../AGENTS.md) |
 
 After connecting to a peer, it fetches the messages from before, and passes on its own to those who come later.
@@ -20,10 +21,24 @@ Removing the function block then can take up to 10 seconds, until the peer answe
 Up to 1000 events wait until a reader is connected. `tests/chat_host.py` shows how a frontend uses it.
 **Remove the function block before the process ends.** openDAQ can crash when an instance is still alive then.
 
+## In openDAQ's Python GUI
+
+1. Build the module, as described below.
+2. In the folder of this repository, start the GUI with the module: `.venv/bin/python -m opendaq --module_path module/build/modules`.
+   In a GUI that runs already, *File > Load module* does the same with the file in that folder.
+3. In the tab *System Overview*, press the **+** next to the device at the top, then *Add function block*.
+4. Select *Chat* and press *Add with config...*. Double-click the values to set `Name` and, for a room of your own, `Room`. Press *Add*.
+5. Select the new block. `Chat` shows the conversation and follows it. Make the column wider for long messages.
+6. The button *Send* asks for the text; press *Execute*. *Who* and *History* show JSON next to the button.
+   *React* needs the `serial` and `time` of a message, which *History* has, and the emoji itself.
+7. Before you close the GUI, right-click the block and choose *Remove*.
+
+The GUI lists all openDAQ devices on the network, also real measurement devices. The chat needs none of them, so don't add any.
+
 ## Emoji
 
 A reaction has to be one of the emoji in the Python package `emoji`, as in the app. `src/emojis.h` holds that table, which adds
-70 kB to the module. A test fails when it differs from the installed package. This updates it:
+72 kB to the module. A test fails when it differs from the installed package. This updates it:
 
 ```bash
 .venv/bin/python module/tools/make_emojis.py

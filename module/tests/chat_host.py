@@ -3,6 +3,7 @@ of stdout an event with the key of its chat, or a result."""
 import json
 import sys
 import threading
+import time
 
 import opendaq as daq
 
@@ -17,6 +18,8 @@ class Frontend:
             settings.set_property_value(name, value)
         self._key = key
         self.block = instance.add_function_block("OpenDAQChat", settings)
+        self._shown = daq.EventHandler(self._on_core_event)
+        self.block.on_component_core_event + self._shown
         self._arrived = threading.Event()
         self._closed = False
         self._reader = daq.PacketReader(self.block.signals[0])
@@ -31,6 +34,18 @@ class Frontend:
             for packet in self._reader.read_all():
                 if daq.IDataPacket.can_cast_from(packet):
                     write({"chat": self._key, **json.loads(daq.IDataPacket.cast_from(packet).last_value)})
+
+    def _on_core_event(self, sender, args):
+        """Calls the chat, as openDAQ's GUI or any other frontend may do at this moment."""
+        parameters = daq.ICoreEventArgs.cast_from(args).parameters
+        if args.event_name != "PropertyValueChanged" or parameters["Name"] != "Chat":
+            return
+        lines = list(self.block.get_property_value("Chat"))
+        self.call("Who")
+        history = json.loads(self.call("History", 15))
+        if lines and lines[-1].endswith("please answer"):
+            self.call("Send", "answered by the handler")
+        write({"chat": self._key, "event": "shown", "lines": lines, "history": history, "at": time.monotonic()})
 
     def call(self, function, *arguments):
         return daq.IFunction.cast_from(self.block.get_property_value(function))(*arguments)
@@ -49,6 +64,7 @@ class Frontend:
         return len(accepted)
 
     def close(self):
+        self.block.on_component_core_event - self._shown
         self._closed = True
         self._arrived.set()
         self._thread.join()
@@ -72,7 +88,10 @@ def run(command, *arguments):
         instance.remove_function_block(chat.block)
         chat.close()
     elif command == "get":
-        return chats[arguments[0]].block.get_property_value(arguments[1])
+        value = chats[arguments[0]].block.get_property_value(arguments[1])
+        return list(value) if arguments[1] == "Chat" else value
+    elif command == "set":
+        chats[arguments[0]].block.set_property_value(arguments[1], arguments[2])
     elif command == "call":
         return chats[arguments[0]].call(*arguments[1:])
     elif command == "flood":

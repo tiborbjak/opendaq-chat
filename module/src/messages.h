@@ -42,9 +42,19 @@ std::string clean(const std::string& text, SizeT maxLength = MaxMessageSize);
 std::string cleanName(const std::string& name);
 
 /*!
+ * @brief Returns the text with at most this many characters, the last of which is then an ellipsis.
+ */
+std::string shorten(const std::string& text, SizeT maxLength);
+
+/*!
  * @brief Returns whether the text is exactly one emoji that the app knows.
  */
 bool isEmoji(const std::string& text);
+
+/*!
+ * @brief Returns the emoji for use before a space.
+ */
+std::string padEmoji(const std::string& emoji);
 
 bool isSerial(const std::string& serial);
 

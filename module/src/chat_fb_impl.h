@@ -11,7 +11,7 @@ BEGIN_NAMESPACE_CHAT_MODULE
  *
  * `Send`, `Connect` and `React` return at once whether the arguments are valid.
  * `Who` and `History` return a JSON list, of the people and of the last messages.
- * What happens is sent as one JSON string each on the signal `events`.
+ * What happens is sent as one JSON string each on the signal `events`, and `Chat` has the last messages for people to read.
  */
 class ChatFbImpl final : public FunctionBlock
 {

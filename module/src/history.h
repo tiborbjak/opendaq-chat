@@ -1,6 +1,7 @@
 #pragma once
 #include "messages.h"
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -67,7 +68,7 @@ public:
      */
     std::optional<Entry> find(const std::string& author, double time);
 
-    std::string last(Int count);
+    std::vector<Entry> last(Int count);
 
     /*!
      * @brief Returns the newest messages that fit into the size limit, for other peers.
@@ -75,6 +76,9 @@ public:
      * Reactions are left out before messages.
      */
     std::string dump();
+
+    // Set on every change, for whoever shows the messages.
+    std::atomic<bool> hasChanged{false};
 
 private:
     std::vector<Entry>::iterator findMessage(const std::string& author, double time);

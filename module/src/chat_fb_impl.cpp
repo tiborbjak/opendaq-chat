@@ -54,7 +54,23 @@ ChatFbImpl::ChatFbImpl(const ModuleInfoPtr& moduleInfo,
                                 ports,
                                 settings.getPropertyValue("Discovery"),
                                 settings.getPropertyValue("LogFile")};
-    chat = std::make_shared<Chat>(ctx, chatConfig, sendEvent);
+    // It can be set as soon as the chat exists.
+    objPtr.addProperty(
+        ListPropertyBuilder("Chat", List<IString>()).setDescription("The last messages, for people to read").setReadOnly(true).build());
+    // A strong reference would keep the function block alive.
+    const auto showLines = [block = this->template getWeakRefInternal<IPropertyObjectProtected>()](const std::vector<std::string>& lines)
+    {
+        const auto properties = block.getRef();
+        if (!properties.assigned())
+            return false;
+
+        auto list = List<IString>();
+        for (const auto& line : lines)
+            list.pushBack(line);
+        properties.setProtectedPropertyValue("Chat", list);
+        return true;
+    };
+    chat = std::make_shared<Chat>(ctx, chatConfig, sendEvent, showLines);
     initProperties();
 }
 

@@ -15,9 +15,12 @@
 #include <opendaq/reader_factory.h>
 #include <opendaq/signal_factory.h>
 
+#include <fmt/chrono.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 #include <future>
 #include <random>
 #include <regex>
@@ -36,6 +39,9 @@ using namespace std::chrono_literals;
 static constexpr auto ScanInterval = 1s;
 static constexpr auto PollInterval = 50ms;
 static constexpr auto SubscribeTimeout = 5s;
+static constexpr auto LinesInterval = 200ms;
+static constexpr Int MaxLines = 15;
+static constexpr SizeT MaxLineLength = 200;
 static constexpr SizeT MaxWaiting = 100;
 static constexpr SizeT MaxWaitingEvents = 1000;
 static constexpr SizeT WorkerCount = 2;
@@ -73,12 +79,13 @@ static std::string getLibraryFolder(const BaseObjectPtr& object)
     return path.substr(0, path.find_last_of("/\\"));
 }
 
-Chat::Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler onEvent)
+Chat::Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler onEvent, LinesHandler onLines)
     : name(cleanName(config.name))
     , serial(createSerial())
     , manufacturer(config.manufacturer)
     , discovery(config.discovery)
     , onEvent(std::move(onEvent))
+    , onLines(std::move(onLines))
     , loggerComponent(hostContext.getLogger().getOrAddComponent("Chat"))
 {
     if (manufacturer.rfind(RoomPrefix, 0) != 0)
@@ -255,7 +262,9 @@ std::string Chat::who()
 
 std::string Chat::getHistory(Int count)
 {
-    return history->last(count);
+    const auto json = JsonSerializer();
+    writeValue(json, history->last(count));
+    return json.getOutput();
 }
 
 void Chat::managePeers()
@@ -455,6 +464,7 @@ void Chat::exchangeMessages()
                 pollPeer(peer);
             sendHears();
             sendEvents();
+            showLines();
         }
         catch (const std::exception& e)
         {
@@ -578,6 +588,47 @@ void Chat::sendEvents()
     events.insert(events.begin(), waiting.begin(), waiting.end());
     if (events.size() > MaxWaitingEvents)
         events.erase(events.begin(), events.end() - MaxWaitingEvents);
+}
+
+// Returns the message as the app shows an earlier one, in local time.
+static std::string formatLine(const Entry& entry)
+{
+    std::tm sent{};
+    std::tm now{};
+    const auto time = static_cast<std::time_t>(entry.time);
+    const auto today = std::time(nullptr);
+#ifdef _WIN32
+    localtime_s(&sent, &time);
+    localtime_s(&now, &today);
+#else
+    localtime_r(&time, &sent);
+    localtime_r(&today, &now);
+#endif
+    const bool isToday = sent.tm_year == now.tm_year && sent.tm_yday == now.tm_yday;
+    const auto when = isToday ? fmt::format("{:%H:%M}", sent) : fmt::format("{:%Y-%m-%d %H:%M}", sent);
+    auto line = shorten(fmt::format("[{}] {}: {}", when, entry.name, entry.text), MaxLineLength);
+    for (const auto& [emoji, serials] : entry.reactions)
+        line += fmt::format("  {} {}", padEmoji(emoji), serials.size());
+    return line;
+}
+
+void Chat::showLines()
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (now < nextLines || !history->hasChanged.exchange(false))
+        return;
+
+    std::vector<std::string> lines;
+    for (const auto& entry : history->last(MaxLines))
+        lines.push_back(formatLine(entry));
+    if (lines == shownLines)
+        return;
+
+    nextLines = now + LinesInterval;
+    if (onLines(lines))
+        shownLines = lines;
+    else
+        history->hasChanged = true;
 }
 
 void Chat::addEvent(const std::string& event)

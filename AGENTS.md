@@ -166,7 +166,7 @@ Do this only for the computer that can't be reached. **On a managed computer, IT
 - **The frontend uses nothing of `opendaq_chat/core/` but its interface**, described below, and never imports `opendaq`. The core knows nothing about the terminal, commands or the wording of notices. Both may use `text.py` and `emojis.py`. `tests/test_core.py` checks the imports.
 - Names like `:tada:` become emoji in the frontend. The one exception is `Send`, in `core/view.py`, because no frontend sees that text before the peers do.
 - Two cores in one Python process block each other as soon as one calls a function of the other, so tests run each in a process of its own.
-- `module/` has the start of the core as an openDAQ module in C++. Its README says what works and how to build it. Its `history.cpp` has to merge as `core/history.py` does; its tests compare the two. Its emoji come from the package `emoji` too, through `module/tools/make_emojis.py`.
+- `module/` has the start of the core as an openDAQ module in C++. Its README says what works and how to build it. Its `history.cpp` has to merge as `core/history.py` does; its tests compare the two. Its emoji come from the package `emoji` too, through `module/tools/make_emojis.py`, and its property `Chat` looks as in `core/view.py`.
 - Keep it small. Comments only say what the code can't.
 - Commit messages are one line, without agent attribution. Never push.
 

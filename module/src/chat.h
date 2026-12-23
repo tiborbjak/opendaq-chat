@@ -8,6 +8,7 @@
 #include <opendaq/signal_config_ptr.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -47,7 +48,7 @@ struct ChatConfig
  *
  * One thread finds and connects peers and one fetches their history, which can block for seconds.
  * The third sends, receives and reports events.
- * `mutex` is never held while a component or the event handler is called, so the public functions never wait for either.
+ * `mutex` is never held while a component or a handler is called, so the public functions never wait for either.
  */
 class Chat
 {
@@ -57,12 +58,14 @@ public:
 
     // Returns false when nobody listens, and then gets the event again later.
     using EventHandler = std::function<bool(const std::string& event)>;
+    // Gets the last messages as people read them when they have changed. Returns false to get them again later.
+    using LinesHandler = std::function<bool(const std::vector<std::string>& lines)>;
 
     /*!
      * @brief Serves on the first of the ports that is free, and looks for peers.
      * @throws InvalidParameterException when the manufacturer doesn't have the prefix.
      */
-    Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler onEvent);
+    Chat(const ContextPtr& hostContext, const ChatConfig& config, EventHandler onEvent, LinesHandler onLines);
     ~Chat();
 
     void close();
@@ -104,6 +107,7 @@ private:
     void receive(const PeerPtr& peer, const Message& message);
     void setHearsMe(const PeerPtr& peer, bool hearsMe);
     void sendEvents();
+    void showLines();
     void addEvent(const std::string& event);
     void addReaction(const std::string& peerSerial, const std::string& peerName, const Message& reaction, bool own);
     std::vector<PeerPtr> getPeers();
@@ -113,12 +117,15 @@ private:
     const std::string manufacturer;
     const bool discovery;
     const EventHandler onEvent;
+    const LinesHandler onLines;
     LoggerComponentPtr loggerComponent;
 
     InstancePtr server;
     InstancePtr client;
     SignalConfigPtr outbox;
     Int sentCount{0};
+    std::vector<std::string> shownLines;
+    std::chrono::steady_clock::time_point nextLines;
     // Shared with the function that peers call.
     const std::shared_ptr<History> history = std::make_shared<History>();
 

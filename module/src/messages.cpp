@@ -76,6 +76,20 @@ std::string cleanName(const std::string& name)
     return cleaned.empty() ? "anonymous" : cleaned;
 }
 
+std::string shorten(const std::string& text, SizeT maxLength)
+{
+    SizeT end = 0;
+    for (SizeT pos = 0, length = 0; pos < text.size(); length++)
+    {
+        if (length + 1 == maxLength)
+            end = pos;
+        if (length == maxLength)
+            return text.substr(0, end) + "\xE2\x80\xA6";
+        readCharacter(text, pos);
+    }
+    return text;
+}
+
 bool isEmoji(const std::string& text)
 {
     if (text.empty() || text.find(' ') != std::string::npos)
@@ -83,6 +97,11 @@ bool isEmoji(const std::string& text)
     // The character after the space, so the row that starts with the emoji comes before it.
     const auto next = std::upper_bound(std::begin(EmojiRows), std::end(EmojiRows), " " + text + "!");
     return next != std::begin(EmojiRows) && std::prev(next)->find(" " + text + " ") != std::string_view::npos;
+}
+
+std::string padEmoji(const std::string& emoji)
+{
+    return NarrowEmoji.find(" " + emoji + " ") == std::string_view::npos ? emoji : emoji + " ";
 }
 
 bool isSerial(const std::string& serial)

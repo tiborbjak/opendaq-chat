@@ -13,6 +13,7 @@ import unittest
 import uuid
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -25,6 +26,8 @@ from emoji import EMOJI_DATA  # noqa: E402
 
 from opendaq_chat.core.history import MAX_EMOJI, MAX_ENTRIES, MAX_REACTORS, MAX_SHOWN, History  # noqa: E402
 from opendaq_chat.core.messages import MAX_CLOCK_DIFFERENCE  # noqa: E402
+from opendaq_chat.core.view import MAX_LENGTH, MAX_LINES, UPDATE_INTERVAL  # noqa: E402
+from opendaq_chat.text import past_text, reaction_counts, shorten  # noqa: E402
 
 MODULES = os.environ.get("OPENDAQ_CHAT_MODULE_PATH", str(ROOT / "module/build/modules"))
 
@@ -248,6 +251,9 @@ class ModuleTest(unittest.TestCase):
         for key in ("ana", "bob"):
             host._find(lambda: host.events(key, "message")[accepted - 1:])
             self.assertEqual(len(host.events(key, "message")), accepted)
+            shown = [each["at"] for each in host.events(key, "shown")]
+            self.assertGreater(len(shown), 1)
+            self.assertLessEqual(len(shown), (shown[-1] - shown[0]) / UPDATE_INTERVAL + 2)
         # The queue is empty again.
         self.assertTrue(host.call("ana", "Send", "last"))
         host.message("bob", "last")
@@ -321,7 +327,8 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual(late.history("late", 0) + late.history("late", -1), [])
 
     def test_merges_as_the_app_does(self):
-        now = time.time()
+        # As the app writes it. openDAQ reads more digits than these with an error in the last one.
+        now = datetime.now().timestamp()
         good = {"serial": "a", "name": "ana", "time": now, "text": "good"}
         changes = [{"serial": 5}, {"serial": ""}, {"serial": "x" * 65}, {"name": None}, {"text": 5}, {"text": "x" * 70000},
                    {"time": "now"}, {"time": None}, {"time": -1}, {"time": now + MAX_CLOCK_DIFFERENCE + 3600},
@@ -465,6 +472,35 @@ class ModuleTest(unittest.TestCase):
         rogue.send(json.dumps({"text": "last", "time": 1}).encode().hex())
         host.message("ana", "last")
         self.assertEqual([each["emoji"] for each in host.events("ana", "reaction")], [text for text in texts if text in EMOJI_DATA])
+
+    def test_chat_property_is_as_in_the_app(self):
+        def expected(messages):
+            return [shorten(past_text(SimpleNamespace(**each), each["name"]), MAX_LENGTH) + reaction_counts(each["reactions"])
+                    for each in messages]
+
+        now, midnight = time.time(), datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        times = [midnight - 1, midnight, *(random.uniform(0, now - 1e6) for _ in range(6)), *(now - 9 + i for i in range(MAX_LINES - 8))]
+        lengths = [MAX_LENGTH - 25 + i for i in range(20)]
+        messages = [{"serial": "a", "name": "\u017elu\u0165", "time": each, "text": "\u20ac{} " * 5 + "\u20ac" * random.choice(lengths),
+                     "reactions": {emoji: ["x", "y"] for emoji in random.sample(list(EMOJI_DATA), 15)}} for each in times]
+        rogue, host = self.rogue(PORT + 1, json.dumps(messages, ensure_ascii=False)), Host(self)
+        host.add("ana", self.room, PORT)
+        self.assertEqual(host.do("get", "ana", "Chat"), [])
+        host.connect("ana", PORT + 1)
+        shown = host.event("ana", "shown")["lines"]
+        self.assertEqual(len(shown), MAX_LINES)
+        self.assertEqual(shown, expected(host.history("ana", MAX_LINES)))
+
+        # The handler answers from within the change.
+        rogue.send(json.dumps({"text": "please answer", "time": now}).encode().hex())
+        message = host.message("ana", "please answer")["message"]
+        host.message("ana", "answered by the handler", own=True)
+        for _ in range(2):
+            host.call("ana", "React", message["serial"], message["time"], "\u2764\ufe0f")
+            lines = expected(host.history("ana", MAX_LINES))
+            host._find(lambda: [each for each in host.events("ana", "shown")[-1:] if each["lines"] == lines])
+            self.assertEqual(host.do("get", "ana", "Chat"), lines)
+        self.assertIn("error", host.ask("set", "ana", "Chat", []))
 
     def test_malformed_reactions(self):
         rogue, host = self.rogue(PORT + 1), Host(self)
