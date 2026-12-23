@@ -1,0 +1,84 @@
+name: Module
+
+# Builds the C++ module and runs its tests. It needs a release in this repository with openDAQ's packages; module/README.md
+# says which and how to make it.
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Tag of the release with openDAQ's SDK packages and Python wheels
+        default: opendaq-3.49.0rc-53a33d5
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  PACKAGES: ${{ inputs.packages }}
+  PYTHONPATH: ${{ github.workspace }}
+  PYTHONUTF8: "1"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    # The SDK package was built with this system's compiler and C library.
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake g++ gh git ninja-build python3 python3-venv
+      - uses: actions/checkout@v4
+      - name: Install openDAQ
+        run: |
+          gh release download "$PACKAGES" -D packages -p "*linux-gcc*.deb" -p "*cp314-cp314-manylinux*x86_64.whl"
+          dpkg-deb -x packages/*.deb sdk
+          python3 -m venv .venv
+          .venv/bin/pip install packages/*.whl "prompt_toolkit>=3.0" "emoji>=2.0"
+      - name: Build
+        run: |
+          cmake -S module -B module/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/sdk/opt/opendaq"
+          cmake --build module/build
+      - name: Test
+        run: .venv/bin/python -m unittest discover -v module/tests
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-module-linux
+          path: module/build/modules/*.module.so
+
+  windows:
+    # The SDK package was built with this image's compiler.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install openDAQ
+        run: |
+          gh release download $env:PACKAGES -D packages -p "*x86_64-windows-msvc*.exe" -p "*cp312-cp312-win_amd64.whl"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # NSIS takes the folder last and without quotes.
+          Start-Process (Get-Item packages\*.exe) -ArgumentList "/S", "/D=C:\opendaq" -Wait
+          Get-ChildItem C:\opendaq -Recurse -Filter openDAQConfig.cmake -ErrorAction Stop | Format-Table FullName
+          python -m pip install (Get-Item packages\*.whl).FullName "prompt_toolkit>=3.0" "emoji>=2.0"
+      - name: Build
+        run: |
+          cmake -S module -B module\build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=C:\opendaq
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build module\build --config Release
+      - name: Test
+        # Visual Studio puts the module in a folder for the configuration.
+        env:
+          OPENDAQ_CHAT_MODULE_PATH: ${{ github.workspace }}\module\build\modules\Release
+        run: python -m unittest discover -v module\tests
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-module-windows
+          path: module\build\modules\Release\*.module.dll

@@ -1,0 +1,5 @@
+#pragma once
+#include <coretypes/common.h>
+
+#define BEGIN_NAMESPACE_CHAT_MODULE BEGIN_NAMESPACE_OPENDAQ_MODULE(chat_module)
+#define END_NAMESPACE_CHAT_MODULE END_NAMESPACE_OPENDAQ_MODULE
